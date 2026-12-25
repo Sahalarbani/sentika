@@ -81,6 +81,10 @@ object EngineState {
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running
 
+    private val _overlayVisible = MutableStateFlow(false)
+    /** True bila window overlay (marker/pill/perekam) sedang tampil. */
+    val overlayVisible: StateFlow<Boolean> = _overlayVisible
+
     private val _tapCount = MutableStateFlow(0L)
     val tapCount: StateFlow<Long> = _tapCount
 
@@ -89,6 +93,7 @@ object EngineState {
 
     fun setServiceConnected(v: Boolean) { _serviceConnected.value = v }
     fun setRunning(v: Boolean) { _running.value = v }
+    fun setOverlayVisible(v: Boolean) { _overlayVisible.value = v }
     fun resetCount() { _tapCount.value = 0L }
     fun incrementCount() { _tapCount.value += 1L }
     fun setError(message: String?) { _lastError.value = message }

@@ -108,6 +108,7 @@ private fun SentikaScreen() {
     val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf(SettingsStore.load(context)) }
     val connected by EngineState.serviceConnected.collectAsStateWithLifecycle()
+    val overlayVisible by EngineState.overlayVisible.collectAsStateWithLifecycle()
     val running by EngineState.running.collectAsStateWithLifecycle()
     val tapCount by EngineState.tapCount.collectAsStateWithLifecycle()
     val lastError by EngineState.lastError.collectAsStateWithLifecycle()
@@ -237,7 +238,7 @@ private fun SentikaScreen() {
                     Column {
                         Text("Aksesibilitas", fontWeight = FontWeight.SemiBold, color = TextMain)
                         Text(
-                            if (connected) "Aktif, overlay siap" else "Belum aktif",
+                            if (connected) "Aktif" else "Belum aktif",
                             color = if (connected) Accent else TextMuted,
                             fontSize = 13.sp,
                         )
@@ -262,6 +263,46 @@ private fun SentikaScreen() {
                         color = TextMuted, fontSize = 13.sp,
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text("Overlay melayang", color = TextMain, fontSize = 14.sp)
+                        Text(
+                            when {
+                                !connected -> "Aktifkan aksesibilitas dulu"
+                                overlayVisible -> "Sedang tampil di atas aplikasi lain"
+                                else -> "Sedang disembunyikan"
+                            },
+                            color = TextMuted, fontSize = 12.sp,
+                        )
+                    }
+                    Switch(
+                        checked = overlayVisible,
+                        onCheckedChange = { show ->
+                            val service = TapService.instance
+                            if (service == null) {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            } else if (show) {
+                                service.showOverlay()
+                            } else {
+                                service.hideOverlay()
+                            }
+                        },
+                        colors = SwitchDefaults.colors(checkedTrackColor = Accent),
+                    )
+                }
+                Text(
+                    "Overlay tidak muncul sendiri. Tombol \u00D7 di ujung tombol " +
+                        "melayang menyembunyikannya lagi; bila sedang berjalan, " +
+                        "ketukan dihentikan dulu.",
+                    color = TextMuted, fontSize = 12.sp,
+                )
             }
 
             SettingCard {
@@ -505,9 +546,11 @@ private fun SentikaScreen() {
             }
 
             Text(
-                "Cara pakai: geser lingkaran putus-putus ke titik tujuan di layar live, " +
+                "Cara pakai: tampilkan overlay di kartu Aksesibilitas di atas, " +
+                    "geser lingkaran putus-putus ke titik tujuan di layar live, " +
                     "lalu tekan Mulai pada tombol melayang. Tombol melayang juga bisa " +
-                    "digeser dan dipakai untuk Stop tanpa keluar dari live.",
+                    "digeser dan dipakai untuk Stop tanpa keluar dari live. " +
+                    "Tombol \u00D7 di ujungnya menyembunyikan overlay.",
                 color = TextMuted, fontSize = 13.sp,
             )
             updateError?.let {

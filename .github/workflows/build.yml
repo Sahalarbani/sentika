@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "1.0.0"
+  APP_VERSION: "1.0.1"
 
 jobs:
   build:
@@ -81,5 +81,5 @@ jobs:
           else
             gh release create "v$APP_VERSION" "$APK" \
               --title "Sentika v$APP_VERSION" \
-              --notes "Sentika v$APP_VERSION. Aliran tap kontinu tanpa jeda dengan ritme Manusia Cepat untuk nonton live, overlay titik ketuk dan tombol Mulai/Stop, mode Acak Biasa, timer berhenti otomatis, dan update di dalam aplikasi. Lihat README dan docs/PRD.md."
+              --notes "Sentika v$APP_VERSION. Perbaikan overlay: overlay tidak lagi muncul sendiri saat aksesibilitas aktif, ada tombol X di ujung tombol melayang untuk menyembunyikannya (ketukan berjalan dihentikan dulu), dan toggle Tampilkan/Sembunyikan overlay di aplikasi. Rekam gerakan di atas live dan putar ulang tetap seperti sebelumnya. Lihat README dan docs/PRD.md."
           fi

@@ -17,6 +17,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,13 +48,15 @@ class TapService : AccessibilityService() {
     private var windowManager: WindowManager? = null
     private var markerView: MarkerView? = null
     private var markerParams: WindowManager.LayoutParams? = null
-    private var pillView: TextView? = null
+    private var pillView: LinearLayout? = null
+    private var pillLabel: TextView? = null
     private var pillParams: WindowManager.LayoutParams? = null
 
     // --- Overlay perekam di atas aplikasi lain ---
     private var captureView: CaptureView? = null
     private var captureParams: WindowManager.LayoutParams? = null
-    private var recordPillView: TextView? = null
+    private var recordPillView: LinearLayout? = null
+    private var recordPillLabel: TextView? = null
     private var recordPillParams: WindowManager.LayoutParams? = null
     private var recorderArmed = false
     private var recordingActive = false
@@ -72,7 +75,12 @@ class TapService : AccessibilityService() {
         EngineState.setServiceConnected(true)
         EngineState.setError(null)
         Log.i(TAG, "service terhubung")
-        showOverlay()
+        // Overlay TIDAK ditampilkan otomatis hanya karena aksesibilitas
+        // aktif (bug v1.0.0: marker+pill muncul di atas aplikasi lain dan
+        // tidak bisa dihapus user). Overlay hanya tampil atas permintaan
+        // user dari aplikasi: Tampilkan overlay / Rekam di atas live /
+        // Mulai. Lihat docs/STATE.md.
+        EngineState.setOverlayVisible(false)
         scope.launch {
             combine(EngineState.running, EngineState.tapCount) { running, count ->
                 running to count
@@ -104,6 +112,7 @@ class TapService : AccessibilityService() {
         stopTapping()
         removeRecorderOverlay(save = false)
         removeOverlay()
+        EngineState.setOverlayVisible(false)
         if (instance === this) instance = null
         EngineState.setServiceConnected(false)
     }
@@ -113,8 +122,18 @@ class TapService : AccessibilityService() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
-    private fun showOverlay() {
-        if (markerView != null) return
+    /** Tampilkan marker + pill atas permintaan user dari aplikasi. */
+    fun showOverlay() {
+        if (captureView != null) {
+            EngineState.setError("Selesaikan perekaman dulu.")
+            return
+        }
+        if (markerView != null) {
+            markerView?.visibility = View.VISIBLE
+            pillView?.visibility = View.VISIBLE
+            EngineState.setOverlayVisible(true)
+            return
+        }
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = wm
         val metrics = resources.displayMetrics
@@ -136,16 +155,34 @@ class TapService : AccessibilityService() {
             SettingsStore.saveMarkerPos(this, x, y)
         })
 
-        val pill = TextView(this).apply {
+        val label = TextView(this).apply {
             text = "Mulai"
             setTextColor(Color.WHITE)
             textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(dp(18), dp(10), dp(6), dp(10))
+        }
+        // Tombol X terpisah di ujung pill: target sentuh 48dp, jauh dari
+        // area Mulai/Stop, dan drag tidak memicunya (hanya ketukan tanpa
+        // geser di zona X). Pencet X = overlay hilang total; bila sedang
+        // berjalan ketukan dihentikan dulu (lihat hideOverlay).
+        val close = TextView(this).apply {
+            text = "\u00D7"
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            gravity = Gravity.CENTER
+            contentDescription = "Sembunyikan overlay"
+            layoutParams = LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT)
+        }
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = dp(999).toFloat()
                 setColor(Color.parseColor("#E8436B"))
             }
+            addView(label)
+            addView(close)
         }
         val savedPill = SettingsStore.loadPillPos(this)
         val pParams = WindowManager.LayoutParams(
@@ -160,7 +197,12 @@ class TapService : AccessibilityService() {
             y = savedPill?.second ?: (metrics.heightPixels * 2 / 3 + markerSize + dp(12))
         }
         pill.setOnTouchListener(
-            DragListener(pParams, wm, onTap = { toggleTapping() }) { x, y ->
+            DragListener(
+                pParams, wm,
+                onTapAt = { tapX, viewWidth ->
+                    if (tapX >= viewWidth - dp(48)) hideOverlay() else toggleTapping()
+                },
+            ) { x, y ->
                 SettingsStore.savePillPos(this, x, y)
             }
         )
@@ -171,14 +213,34 @@ class TapService : AccessibilityService() {
             markerView = marker
             markerParams = mParams
             pillView = pill
+            pillLabel = label
             pillParams = pParams
-            Log.i(TAG, "overlay tampil")
+            EngineState.setOverlayVisible(true)
+            updatePill(EngineState.running.value, EngineState.tapCount.value)
+            Log.i(TAG, "overlay tampil atas permintaan user")
         } catch (e: Exception) {
             Log.e(TAG, "overlay gagal tampil", e)
             EngineState.setError("Overlay gagal tampil: ${e.message}")
             runCatching { wm.removeView(marker) }
             runCatching { wm.removeView(pill) }
+            EngineState.setOverlayVisible(false)
         }
+    }
+
+    /**
+     * Sembunyikan semua overlay (marker, pill, lapisan tangkap perekam).
+     * Bila ketukan sedang berjalan, ketukan dihentikan DULU supaya tidak
+     * ada tap yang jalan tanpa kontrol terlihat. Bila perekaman overlay
+     * sedang aktif/siaga, perekaman dibatalkan tanpa disimpan.
+     * Menampilkan lagi: tombol Tampilkan overlay di aplikasi.
+     */
+    fun hideOverlay() {
+        val wasRunning = EngineState.running.value
+        if (wasRunning) stopTapping()
+        removeRecorderOverlay(save = false)
+        removeOverlay()
+        EngineState.setOverlayVisible(false)
+        Log.i(TAG, "overlay disembunyikan user wasRunning=$wasRunning")
     }
 
     private fun removeOverlay() {
@@ -187,12 +249,13 @@ class TapService : AccessibilityService() {
         pillView?.let { runCatching { wm.removeView(it) } }
         markerView = null
         pillView = null
+        pillLabel = null
         markerParams = null
         pillParams = null
     }
 
     private fun updatePill(running: Boolean, count: Long) {
-        pillView?.text = if (running) "Stop · ${count / 2} like · $count tap" else "Mulai"
+        pillLabel?.text = if (running) "Stop · ${count / 2} like · $count tap" else "Mulai"
         // Saat berjalan marker tidak boleh menelan ketukan hasil gesture;
         // saat berhenti marker bisa digeser untuk atur posisi.
         val params = markerParams ?: return
@@ -216,6 +279,7 @@ class TapService : AccessibilityService() {
         private val params: WindowManager.LayoutParams,
         private val wm: WindowManager,
         private val onTap: (() -> Unit)? = null,
+        private val onTapAt: ((Float, Int) -> Unit)? = null,
         private val onMoved: (Int, Int) -> Unit,
     ) : View.OnTouchListener {
         private var startX = 0
@@ -252,6 +316,7 @@ class TapService : AccessibilityService() {
                         onMoved(params.x, params.y)
                     } else if (event.actionMasked == MotionEvent.ACTION_UP) {
                         onTap?.invoke()
+                        onTapAt?.invoke(event.x, view.width)
                     }
                     return true
                 }
@@ -326,16 +391,32 @@ class TapService : AccessibilityService() {
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START }
 
-        val pill = TextView(this).apply {
+        val label = TextView(this).apply {
             text = "Rekam"
             setTextColor(Color.WHITE)
             textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(dp(18), dp(10), dp(6), dp(10))
+        }
+        // X pada pill perekam: batalkan perekaman (tanpa simpan) dan
+        // sembunyikan semua overlay, termasuk lapisan tangkap.
+        val close = TextView(this).apply {
+            text = "\u00D7"
+            setTextColor(Color.WHITE)
+            textSize = 22f
+            gravity = Gravity.CENTER
+            contentDescription = "Batalkan perekaman dan sembunyikan overlay"
+            layoutParams = LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.MATCH_PARENT)
+        }
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = dp(999).toFloat()
                 setColor(Color.parseColor("#E8436B"))
             }
+            addView(label)
+            addView(close)
         }
         val pParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -349,7 +430,12 @@ class TapService : AccessibilityService() {
             y = dp(72)
         }
         pill.setOnTouchListener(
-            DragListener(pParams, wm, onTap = { onRecordPillTap() }) { _, _ -> }
+            DragListener(
+                pParams, wm,
+                onTapAt = { tapX, viewWidth ->
+                    if (tapX >= viewWidth - dp(48)) hideOverlay() else onRecordPillTap()
+                },
+            ) { _, _ -> }
         )
         try {
             // Pill ditambah SESUDAH lapisan tangkap: pill selalu di atas
@@ -359,7 +445,9 @@ class TapService : AccessibilityService() {
             captureView = capture
             captureParams = cParams
             recordPillView = pill
+            recordPillLabel = label
             recordPillParams = pParams
+            EngineState.setOverlayVisible(true)
             recorderArmed = true
             recordingActive = false
             recordedTaps.clear()
@@ -372,6 +460,9 @@ class TapService : AccessibilityService() {
             EngineState.setError("Overlay perekam gagal tampil: ${e.message}")
             runCatching { wm.removeView(capture) }
             runCatching { wm.removeView(pill) }
+            markerView?.visibility = View.VISIBLE
+            pillView?.visibility = View.VISIBLE
+            EngineState.setOverlayVisible(markerView != null)
         }
     }
 
@@ -397,7 +488,7 @@ class TapService : AccessibilityService() {
     }
 
     private fun updateRecordPill() {
-        val pill = recordPillView ?: return
+        val pill = recordPillLabel ?: return
         pill.text = if (!recordingActive) {
             "Rekam"
         } else {
@@ -503,9 +594,23 @@ class TapService : AccessibilityService() {
         captureView = null
         captureParams = null
         recordPillView = null
+        recordPillLabel = null
         recordPillParams = null
-        markerView?.visibility = View.VISIBLE
-        pillView?.visibility = View.VISIBLE
+        if (save && wasRecording) {
+            // Rekaman selesai: tampilkan marker+pill supaya user bisa
+            // langsung Mulai putar ulang. Bila overlay normal belum ada
+            // (rekam dimulai dari aplikasi), buat sekarang.
+            if (markerView == null) {
+                showOverlay()
+            } else {
+                markerView?.visibility = View.VISIBLE
+                pillView?.visibility = View.VISIBLE
+                EngineState.setOverlayVisible(true)
+            }
+        }
+        // save=false (X / sembunyi / service mati): overlay normal TIDAK
+        // dimunculkan lagi; pemanggil yang menentukan (hideOverlay
+        // menghapusnya, teardown menghapusnya).
         Log.i(TAG, "overlay perekam dibersihkan save=$save wasRecording=$wasRecording")
         if (save && wasRecording) {
             val problem = RecordingLogic.validate(recordedTaps)
@@ -592,6 +697,13 @@ class TapService : AccessibilityService() {
         if (tapJob?.isActive == true) return
         if (captureView != null) {
             EngineState.setError("Selesaikan perekaman dulu sebelum Mulai.")
+            return
+        }
+        // Mulai dari aplikasi pun overlay harus tampil: kontrol Stop
+        // wajib terlihat selama ketukan berjalan.
+        showOverlay()
+        if (markerView == null) {
+            EngineState.setError("Overlay gagal tampil, ketukan tidak dimulai.")
             return
         }
         val settings = SettingsStore.load(this)

@@ -136,6 +136,37 @@ perkiraan like), penjelasan "Tap di area ini seperti saat nonton live".
    berhenti dan tidak menelan ketukan saat berjalan
    (FLAG_NOT_TOUCHABLE), pill melayang Mulai/Stop + counter. Overlay
    dibersihkan saat service unbind/destroy.
+
+## Perbaikan v1.0.1: overlay bisa disembunyikan
+
+Bug dari screenshot user 2026-12-25 21:37 WIB: overlay lingkaran target
++ pill "Mulai" muncul di atas aplikasi lain (Muse) dan tidak bisa
+dihapus/ditutup. Akar masalah di code v1.0.0: `onServiceConnected()`
+langsung memanggil `showOverlay()`, jadi overlay tampil otomatis hanya
+karena aksesibilitas aktif, dan pill tidak punya tombol tutup sama
+sekali; satu-satunya jalan menghilangkan overlay adalah mematikan
+aksesibilitas.
+
+Perilaku v1.0.1:
+
+- Overlay TIDAK muncul otomatis saat service connect. Overlay hanya
+  tampil atas permintaan user dari aplikasi: toggle Tampilkan overlay,
+  tombol Rekam di atas live, atau tombol Mulai (supaya kontrol Stop
+  selalu terlihat selama ketukan berjalan).
+- Pill melayang punya tombol X terpisah di ujungnya (target sentuh
+  48dp, hanya ketukan tanpa geser di zona X yang memicunya, drag tidak
+  memicu). Pencet X = marker + pill hilang total.
+- X saat ketukan berjalan: ketukan dihentikan DULU, baru overlay
+  disembunyikan. Tidak ada tap yang jalan tanpa kontrol terlihat.
+- X pada pill perekam: perekaman dibatalkan tanpa disimpan dan semua
+  window perekam (lapisan tangkap + pill) dibersihkan.
+- Layar utama punya toggle Overlay melayang yang mencerminkan keadaan
+  sebenarnya (EngineState.overlayVisible); menampilkan lagi setelah
+  disembunyikan cukup dari toggle itu.
+- Setelah rekaman overlay selesai disimpan, marker+pill ditampilkan
+  supaya user bisa langsung Mulai putar ulang; pembatalan (X) tidak
+  memunculkan overlay lagi.
+- Semua window overlay dibersihkan saat sembunyi/service mati.
 4. In-app update dari GitHub Releases Sahalarbani/sentika: cek senyap saat
    aplikasi dibuka, panel hanya muncul bila ada versi baru, unduh ke file
    .part, verifikasi ukuran/digest/package/versi/signature, pasang via
@@ -162,5 +193,8 @@ perkiraan like), penjelasan "Tap di area ini seperti saat nonton live".
   aplikasi live target.
 - Timer berhenti otomatis dan perilaku saat layar mati / aplikasi target
   ditutup.
-- In-app update dari v1.0.0 ke rilis berikutnya (baru terbukti setelah
-  ada rilis lebih baru).
+- In-app update dari v1.0.0 ke v1.0.1 (rilis lebih baru pertama;
+  terbukti hanya setelah user memasangnya lewat panel update).
+- Perbaikan overlay v1.0.1 di HP: overlay tidak muncul sendiri setelah
+  update/aksesibilitas aktif, X menyembunyikan total, toggle di aplikasi
+  menampilkan lagi, X saat berjalan menghentikan ketukan dulu.
