@@ -90,12 +90,20 @@ object CommentText {
 }
 
 /**
- * Antrean baca terbatas: bila menumpuk, yang paling lama dibuang dan
- * dihitung. Komentar yang sama persis berurutan (spam berulang dari
- * orang yang sama) tidak dimasukkan dua kali.
+ * Antrean baca utamakan TERBARU (keluhan user 2026-12-26: antrean
+ * terasa tidak siap menampung komentar paling baru). Antrean pendek
+ * (maks 3 menunggu); komentar yang umurnya lewat [maxAgeMs] saat
+ * giliran baca dibuang dan dihitung, supaya yang dibacakan selalu
+ * komentar segar, bukan tumpukan basi. Komentar sama persis berurutan
+ * (spam) tidak dimasukkan dua kali.
  */
-class SpeechQueue(private val maxSize: Int = 8) {
-    private val queue = ArrayDeque<String>()
+class SpeechQueue(
+    private val maxSize: Int = 3,
+    private val maxAgeMs: Long = 10_000L,
+) {
+    private data class Item(val text: String, val offeredAtMs: Long)
+
+    private val queue = ArrayDeque<Item>()
     private var lastEnqueued: String? = null
 
     var droppedCount: Long = 0L
@@ -103,20 +111,43 @@ class SpeechQueue(private val maxSize: Int = 8) {
 
     val size: Int get() = queue.size
 
-    /** True bila masuk antrean. */
-    fun offer(text: String): Boolean {
+    /** True bila masuk antrean. [nowMs] jam monotonik/epoch pemanggil. */
+    fun offer(text: String, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (text.isBlank()) return false
         if (text == lastEnqueued) return false
-        if (queue.size >= maxSize) {
+        purgeStale(nowMs)
+        while (queue.size >= maxSize) {
             queue.removeFirst()
             droppedCount++
         }
-        queue.addLast(text)
+        queue.addLast(Item(text, nowMs))
         lastEnqueued = text
         return true
     }
 
-    fun poll(): String? = if (queue.isEmpty()) null else queue.removeFirst()
+    /** Ambil komentar segar berikutnya; yang basi dibuang+dihitung. */
+    fun poll(nowMs: Long = System.currentTimeMillis()): String? =
+        pollItem(nowMs)?.first
+
+    /** Seperti [poll] tapi ikut waktu masuk (untuk cek basi prefetch). */
+    fun pollItem(nowMs: Long = System.currentTimeMillis()): Pair<String, Long>? {
+        purgeStale(nowMs)
+        if (queue.isEmpty()) return null
+        val item = queue.removeFirst()
+        return item.text to item.offeredAtMs
+    }
+
+    /** Catat satu bacaan terbuang di luar antrean (prefetch basi). */
+    fun noteDropped() { droppedCount++ }
+
+    val maxAgeMsValue: Long get() = maxAgeMs
+
+    private fun purgeStale(nowMs: Long) {
+        while (queue.isNotEmpty() && nowMs - queue.first().offeredAtMs > maxAgeMs) {
+            queue.removeFirst()
+            droppedCount++
+        }
+    }
 
     fun clear() {
         queue.clear()
@@ -124,24 +155,139 @@ class SpeechQueue(private val maxSize: Int = 8) {
     }
 }
 
-/** Pilihan suara Baca Komentar. Default D pilihan user: Tutur perempuan 3. */
+/**
+ * Pilihan suara Baca Komentar. Default Gadis online kecepatan normal
+ * (keputusan user 2026-12-26: paling mending; diperlambat = lemes,
+ * offline kecil = robot/tua/kosong). Tutur offline tetap cadangan
+ * otomatis bila online gagal, dan bisa dipilih manual.
+ */
 enum class VoiceChoice(
     val id: String,
     val label: String,
-    /** Speaker id di model masing-masing. */
+    /** Speaker id di model offline masing-masing. */
     val sid: Int,
     val isSupertonic: Boolean,
+    /** Nama suara Edge TTS; null berarti suara offline. */
+    val edgeVoiceName: String? = null,
 ) {
-    TUTUR_PEREMPUAN_1("tutur-0", "Perempuan 1", 0, false),
-    TUTUR_PEREMPUAN_2("tutur-1", "Perempuan 2", 1, false),
-    TUTUR_PEREMPUAN_3("tutur-2", "Perempuan 3 (pilihanmu)", 2, false),
-    TUTUR_LAKI_LAKI("tutur-3", "Laki-laki", 3, false),
+    EDGE_GADIS("edge-gadis", "Gadis (online, utama)", 2, false, "id-ID-GadisNeural"),
+    EDGE_ARDI("edge-ardi", "Ardi (online)", 3, false, "id-ID-ArdiNeural"),
+    TUTUR_PEREMPUAN_1("tutur-0", "Tutur Perempuan 1 (offline)", 0, false),
+    TUTUR_PEREMPUAN_2("tutur-1", "Tutur Perempuan 2 (offline)", 1, false),
+    TUTUR_PEREMPUAN_3("tutur-2", "Tutur Perempuan 3 (offline)", 2, false),
+    TUTUR_LAKI_LAKI("tutur-3", "Tutur Laki-laki (offline)", 3, false),
     SUPERTONIC_LAKI_LAKI("supertonic-m1", "Laki-laki Supertonic (unduhan)", 5, true);
 
+    val isOnline: Boolean get() = edgeVoiceName != null
+
+    /** Suara offline untuk fallback/pra-muat model. */
+    val offlineFallback: VoiceChoice
+        get() = if (isOnline) TUTUR_PEREMPUAN_3 else this
+
     companion object {
-        val DEFAULT = TUTUR_PEREMPUAN_3
+        val DEFAULT = EDGE_GADIS
         fun fromId(id: String?): VoiceChoice =
             entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+/**
+ * Persiapan teks suara OFFLINE (contoh kejelasan 4+5, 2026-12-26):
+ * normalisasi angka/slang supaya fonem Indonesia tidak mengeja apa
+ * adanya, lalu pecah per frasa untuk jeda napas nyata antar segmen.
+ * Suara online Gadis tidak memakai ini (server sudah natural).
+ */
+object OfflineSpeechText {
+    data class Segment(val text: String, val pauseAfterMs: Long)
+
+    private val SLANG = mapOf(
+        "banget" to "sekali", "bgt" to "sekali",
+        "live-nya" to "laif-nya", "live" to "laif",
+        "tap-tap" to "tep-tep", "like" to "laik",
+        "yg" to "yang", "dgn" to "dengan", "utk" to "untuk",
+        "jgn" to "jangan", "udah" to "sudah", "udh" to "sudah",
+        "gak" to "tidak", "nggak" to "tidak", "ga" to "tidak",
+        "kk" to "kakak", "kak" to "kakak",
+        "makasih" to "terima kasih", "thanks" to "terima kasih",
+        "folback" to "folbek", "follow" to "folow",
+    )
+
+    private val ONES = arrayOf(
+        "nol", "satu", "dua", "tiga", "empat", "lima", "enam",
+        "tujuh", "delapan", "sembilan", "sepuluh", "sebelas",
+    )
+
+    fun numberToWords(n: Long): String = when {
+        n < 0 -> "minus " + numberToWords(-n)
+        n < 12 -> ONES[n.toInt()]
+        n < 20 -> numberToWords(n - 10) + " belas"
+        n < 100 -> numberToWords(n / 10) + " puluh" +
+            if (n % 10 == 0L) "" else " " + numberToWords(n % 10)
+        n < 200 -> "seratus" +
+            if (n % 100 == 0L) "" else " " + numberToWords(n % 100)
+        n < 1_000 -> numberToWords(n / 100) + " ratus" +
+            if (n % 100 == 0L) "" else " " + numberToWords(n % 100)
+        n < 2_000 -> "seribu" +
+            if (n % 1_000 == 0L) "" else " " + numberToWords(n % 1_000)
+        n < 1_000_000 -> numberToWords(n / 1_000) + " ribu" +
+            if (n % 1_000 == 0L) "" else " " + numberToWords(n % 1_000)
+        n < 1_000_000_000 -> numberToWords(n / 1_000_000) + " juta" +
+            if (n % 1_000_000 == 0L) "" else " " + numberToWords(n % 1_000_000)
+        else -> n.toString()
+    }
+
+    /** Normalisasi angka (termasuk pola "10 ribu") + slang umum. */
+    fun normalize(text: String): String {
+        var result = text.replace(
+            Regex("""(?i)\b(\d[\d.]*)\s*(ribu|juta|k)\b""")
+        ) { m ->
+            val digits = m.groupValues[1].replace(".", "")
+            val base = digits.toLongOrNull()
+            if (base == null) m.value
+            else numberToWords(base) + " " +
+                if (m.groupValues[2].lowercase() == "k") "ribu"
+                else m.groupValues[2].lowercase()
+        }
+        result = result.replace(Regex("""\b\d[\d.]*\b""")) { m ->
+            val value = m.value.replace(".", "").toLongOrNull()
+            if (value == null || value > 999_999_999L) m.value
+            else numberToWords(value)
+        }
+        result = result.replace(Regex("""(?i)[\p{L}-]+""")) { m ->
+            SLANG[m.value.lowercase()] ?: m.value
+        }
+        return result.replace(Regex("""\s+"""), " ").trim()
+    }
+
+    /**
+     * Pecah teks ternormalisasi per frasa: jeda 220 ms sesudah koma/
+     * titik dua, 380 ms sesudah akhir kalimat (contoh kejelasan 4).
+     */
+    fun segments(text: String): List<Segment> {
+        val normalized = normalize(text)
+        if (normalized.isBlank()) return emptyList()
+        val result = mutableListOf<Segment>()
+        val current = StringBuilder()
+        for (ch in normalized) {
+            current.append(ch)
+            val pause = when (ch) {
+                ',', ':', ';' -> 220L
+                '.', '!', '?' -> 380L
+                else -> null
+            }
+            if (pause != null) {
+                val segment = current.toString().trim()
+                if (segment.any { it.isLetterOrDigit() }) {
+                    result.add(Segment(segment, pause))
+                }
+                current.clear()
+            }
+        }
+        val tail = current.toString().trim()
+        if (tail.any { it.isLetterOrDigit() }) {
+            result.add(Segment(tail, 0L))
+        }
+        return result.ifEmpty { listOf(Segment(normalized, 0L)) }
     }
 }
 

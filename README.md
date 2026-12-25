@@ -45,16 +45,19 @@ Tab **Baca Komentar**: masukkan username host TikTok yang sedang live
 (tidak ada username bawaan; tekan **Jadikan default** untuk menyimpan
 username pilihanmu sendiri supaya field terisi otomatis tiap aplikasi
 dibuka, dan mengganti username untuk sesi lain tidak menghapus default),
-tekan **Hubungkan**, dan komentar yang masuk dibacakan dengan suara
-offline bawaan Sentika (sherpa-onnx + model Tutur Indonesia di dalam
-APK, tanpa TTS HP dan tanpa login TikTok). Empat suara Tutur bisa
-dipilih; suara laki-laki Supertonic tersedia sebagai unduhan opsional
-sekitar 145 MB dari dalam aplikasi dan bisa dihapus lagi. Jalan di background dengan
+tekan **Hubungkan**, dan komentar yang masuk dibacakan suara Gadis
+online kecepatan normal (tanpa TTS HP dan tanpa login TikTok).
+Pilihan lain: Ardi online, empat suara Tutur offline terbundel di
+APK (sherpa-onnx), dan suara laki-laki Supertonic unduhan opsional
+sekitar 145 MB. Bila suara online gagal/tidak ada internet,
+otomatis memakai suara offline cadangan dengan catatan status.
+Antrean baca utamakan komentar terbaru; yang basi dibuang. Jalan di background dengan
 notifikasi dan tombol Berhenti; musik latar mengecil saat komentar
 dibacakan. Komentar emoji saja, tautan, dan spam berulang disaring.
-Tombol **Tes Suara** membacakan kalimat contoh dan bekerja offline
-(coba mode pesawat). Ukuran APK besar karena model suara dan runtime
-dibundel di dalamnya.
+Tombol **Tes Suara** membacakan kalimat contoh memakai suara
+terpilih. Suara online memakai jalur Read Aloud Microsoft yang
+tidak resmi dan bisa berubah/dibatasi sewaktu-waktu. Ukuran APK
+besar karena model suara offline dan runtime dibundel di dalamnya.
 
 Pembaca komentar memakai TikTokLiveJava, library tidak resmi hasil
 reverse engineering; TikTok bisa mengubah protokolnya kapan saja
@@ -79,5 +82,7 @@ dalam aplikasi bila ada versi baru.
 Sentika hanya melakukan ketukan pada titik pilihanmu dan, bila kamu
 menghubungkannya, membaca komentar live publik dari username yang kamu
 masukkan. Sentika tidak membaca isi layar dan tidak mengumpulkan data.
-Koneksi jaringan: GitHub untuk mengecek update, dan layanan live TikTok
-saat Baca Komentar terhubung. Suara dihasilkan offline di perangkat.
+Koneksi jaringan: GitHub untuk mengecek update, layanan live TikTok
+saat Baca Komentar terhubung, dan server suara online Microsoft bila
+suara Gadis/Ardi dipilih (teks komentar dikirim untuk disintesis).
+Suara offline dihasilkan di perangkat.

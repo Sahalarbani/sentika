@@ -69,6 +69,7 @@ fun ReaderScreen(
     val queueSize by ReaderState.queueSize.collectAsStateWithLifecycle()
     val dropped by ReaderState.dropped.collectAsStateWithLifecycle()
     val ttsReady by ReaderState.ttsReady.collectAsStateWithLifecycle()
+    val voiceStatus by ReaderState.voiceStatus.collectAsStateWithLifecycle()
     var username by remember { mutableStateOf(settings.tiktokUsername) }
 
     val notificationPermission = rememberLauncherForActivityResult(
@@ -101,8 +102,9 @@ fun ReaderScreen(
                 fontSize = 24.sp, fontWeight = FontWeight.Bold, color = ReaderText,
             )
             Text(
-                "Komentar live dibacakan suara offline bawaan Sentika, " +
-                    "tanpa TTS HP dan tanpa login TikTok.",
+                "Komentar live dibacakan suara Gadis online kecepatan " +
+                    "normal, tanpa TTS HP dan tanpa login TikTok. Bila " +
+                    "online gagal, otomatis memakai suara offline cadangan.",
                 color = ReaderMuted, fontSize = 13.sp,
             )
         }
@@ -163,8 +165,8 @@ fun ReaderScreen(
             )
             if (active) {
                 Text(
-                    "Antrean baca: $queueSize" +
-                        if (dropped > 0) " · $dropped terbuang karena menumpuk" else "",
+                    "Antrean baca: $queueSize (utamakan terbaru)" +
+                        if (dropped > 0) " · $dropped terbuang karena basi/menumpuk" else "",
                     color = ReaderMuted, fontSize = 13.sp,
                 )
             }
@@ -197,21 +199,28 @@ fun ReaderScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (ttsReady) "Tes Suara" else "Tes Suara (muat model dulu)")
+                Text("Tes Suara (${settings.voice.label})")
             }
             Text(
-                "Suara bekerja offline, modelnya sudah di dalam aplikasi. " +
-                    "Tes pertama bisa agak lama karena model dimuat dan diekstrak sekali.",
+                "Tes memakai suara terpilih di bawah. Gadis/Ardi online " +
+                    "butuh internet; bila gagal, tes otomatis memakai " +
+                    "suara offline cadangan dan alasannya tampil di sini.",
                 color = ReaderMuted, fontSize = 12.sp,
             )
+        }
+
+        if (voiceStatus.isNotBlank()) {
+            Text(voiceStatus, color = ReaderMuted, fontSize = 12.sp)
         }
 
         ReaderCard {
             Text("Suara pembaca", fontWeight = FontWeight.SemiBold, color = ReaderText)
             Text(
-                "Suara bawaan Tutur Indonesia (CC BY 4.0). Pilihanmu D " +
-                    "jadi default. Supertonic laki-laki adalah unduhan " +
-                    "opsional sekitar 145 MB, tidak ikut di APK.",
+                "Utama: Gadis online kecepatan normal (butuh internet, " +
+                    "jalur tidak resmi Microsoft bisa berubah/dibatasi; " +
+                    "gagal = otomatis cadangan offline). Tutur Indonesia " +
+                    "offline (CC BY 4.0) terbundel di APK. Supertonic " +
+                    "laki-laki unduhan opsional sekitar 145 MB.",
                 color = ReaderMuted, fontSize = 12.sp,
             )
             VoiceChoice.entries.forEach { voice ->
@@ -283,7 +292,7 @@ fun ReaderScreen(
                 onChange = { onSettingsChange(settings.copy(announceFollow = it)) },
             )
             Text(
-                "Kecepatan bicara: ${"%.2f".format(settings.speechSpeed)}x",
+                "Kecepatan suara offline: ${"%.2f".format(settings.speechSpeed)}x (online selalu normal)",
                 color = ReaderText, fontSize = 14.sp,
             )
             Slider(
@@ -297,8 +306,8 @@ fun ReaderScreen(
             )
             Text(
                 "Komentar emoji saja, tautan, dan spam berulang disaring. " +
-                    "Bila komentar masuk lebih cepat dari suara, antrean dibatasi " +
-                    "dan yang paling lama dibuang.",
+                    "Antrean pendek utamakan komentar terbaru: yang umurnya " +
+                    "lewat 10 detik dibuang, jadi bacaan tidak ketinggalan momen.",
                 color = ReaderMuted, fontSize = 12.sp,
             )
         }

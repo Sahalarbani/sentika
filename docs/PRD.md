@@ -271,3 +271,19 @@ dibuka, dan in-app update dari v1.0.1 ke v1.1.0 yang jauh lebih besar.
   dengan detail teknis untuk screenshot; offline tidak di-retry.
 - Belum terbukti di HP: koneksi host live asli, suara D/G, unduhan
   Supertonic, ducking, background.
+
+
+## Perubahan v1.2.2: suara Gadis online + antrean terbaru
+
+- Suara utama Gadis (Edge TTS id-ID-GadisNeural) kecepatan normal,
+  keputusan user 2026-12-26; diperlambat dinilai lemes, offline
+  kecil dinilai robot/tua/kosong. Ardi online pilihan kedua.
+- Jalur Edge tidak resmi (Read Aloud Microsoft): bisa berubah/
+  dibatasi; fallback otomatis Tutur offline, status jelas, maks
+  1 retry. Tutur/Supertonic tetap bisa dipilih manual.
+- Antrean utamakan komentar terbaru: maks 3, basi >10 detik
+  dibuang+dihitung; prefetch sintesis berikutnya; jeda 250 ms.
+- Bantalan 120 ms + fade awal/akhir offline; MP3 online diputar
+  tuntas. Offline cadangan 0,75x + jeda frasa + normalisasi.
+- Belum terbukti di HP: latensi Edge jaringan user, komentar
+  terbaca Gadis, fallback, antrean live ramai.

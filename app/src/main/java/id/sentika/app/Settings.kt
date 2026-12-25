@@ -20,9 +20,10 @@ data class SentikaSettings(
     val readSenderName: Boolean = true,
     val announceGift: Boolean = true,
     val announceFollow: Boolean = false,
-    /** Default 0,85x: user menilai 1,0x terlalu cepat (2026-12-25). */
-    val speechSpeed: Float = 0.85f,
-    /** Suara Baca Komentar; default D pilihan user (Tutur perempuan 3). */
+    /** Kecepatan suara OFFLINE; default 0,75x (contoh kejelasan 4+5).
+     * Suara online Gadis selalu kecepatan normal (diperlambat=lemes). */
+    val speechSpeed: Float = 0.75f,
+    /** Suara Baca Komentar; default Gadis online (keputusan 2026-12-26). */
     val voice: VoiceChoice = VoiceChoice.DEFAULT,
     /** API key EulerStream opsional milik user; kosong = akses anonim. */
     val eulerApiKey: String = "",
@@ -49,14 +50,20 @@ object SettingsStore {
             readSenderName = p.getBoolean("readSenderName", true),
             announceGift = p.getBoolean("announceGift", true),
             announceFollow = p.getBoolean("announceFollow", false),
-            // Migrasi sekali v1.2.0: kecepatan lama 1,0x dinilai user
-            // terlalu cepat, jadi tanpa penanda baru pakai 0,85x.
-            speechSpeed = if (p.contains("voiceModelV2")) {
-                p.getFloat("speechSpeed", 0.85f).coerceIn(0.7f, 1.5f)
+            // Migrasi sekali v1.2.2: suara utama Gadis online normal,
+            // offline cadangan 0,75x+jeda+normalisasi. Tanpa penanda
+            // v3, paksa default baru sekali; sesudah user memilih
+            // sendiri, pilihannya dihormati.
+            speechSpeed = if (p.contains("voiceModelV3")) {
+                p.getFloat("speechSpeed", 0.75f).coerceIn(0.7f, 1.5f)
             } else {
-                0.85f
+                0.75f
             },
-            voice = VoiceChoice.fromId(p.getString("voice", VoiceChoice.DEFAULT.id)),
+            voice = if (p.contains("voiceModelV3")) {
+                VoiceChoice.fromId(p.getString("voice", VoiceChoice.DEFAULT.id))
+            } else {
+                VoiceChoice.DEFAULT
+            },
             eulerApiKey = p.getString("eulerApiKey", "") ?: "",
         )
     }
@@ -79,6 +86,7 @@ object SettingsStore {
             .putString("voice", s.voice.id)
             .putString("eulerApiKey", s.eulerApiKey.trim())
             .putBoolean("voiceModelV2", true)
+            .putBoolean("voiceModelV3", true)
             .apply()
     }
 

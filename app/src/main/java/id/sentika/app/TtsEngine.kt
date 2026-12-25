@@ -38,6 +38,7 @@ class TtsEngine(private val context: Context) {
     /** Muat model untuk suara terpilih; panggil dari thread latar. */
     @Synchronized
     fun ensureLoaded(voice: VoiceChoice = VoiceChoice.DEFAULT) {
+        @Suppress("NAME_SHADOWING") val voice = voice.offlineFallback
         if (tts != null && loadedSupertonic == voice.isSupertonic) return
         // Ganti keluarga model: bebaskan yang lama supaya RAM tidak dobel.
         runCatching { tts?.release() }
@@ -122,6 +123,66 @@ class TtsEngine(private val context: Context) {
     }
 
     /**
+     * Sintesis offline jadi PCM utuh siap putar (untuk prefetch:
+     * sintesis komentar berikutnya selagi yang sekarang diputar).
+     * Tutur: teks dinormalisasi + dipecah per frasa dengan jeda nyata
+     * 220/380 ms (contoh kejelasan 4+5). Bantalan hening 120 ms di
+     * awal/akhir + fade 30 ms supaya awal/akhir bacaan tidak aneh/
+     * kepotong (keluhan user 2026-12-26).
+     */
+    fun synthesize(
+        text: String,
+        speed: Float,
+        voice: VoiceChoice = VoiceChoice.DEFAULT,
+    ): Pair<FloatArray, Int> {
+        val offlineVoice = voice.offlineFallback
+        ensureLoaded(offlineVoice)
+        val engine = tts ?: throw IllegalStateException("Mesin suara belum siap")
+        val sampleRate = engine.sampleRate()
+        val pieces = mutableListOf<FloatArray>()
+        if (offlineVoice.isSupertonic) {
+            val audio = engine.generateWithConfig(
+                OfflineSpeechText.normalize(text),
+                GenerationConfig(
+                    speed = speed.coerceIn(0.7f, 1.5f),
+                    sid = offlineVoice.sid,
+                    numSteps = 8,
+                    extra = mapOf("lang" to "id"),
+                ),
+            )
+            pieces.add(audio.samples)
+        } else {
+            for (segment in OfflineSpeechText.segments(text)) {
+                val audio = engine.generate(
+                    segment.text,
+                    offlineVoice.sid,
+                    speed.coerceIn(0.7f, 1.5f),
+                )
+                if (audio.samples.isNotEmpty()) pieces.add(audio.samples)
+                if (segment.pauseAfterMs > 0) {
+                    pieces.add(FloatArray((sampleRate * segment.pauseAfterMs / 1000L).toInt()))
+                }
+            }
+        }
+        val pad = (sampleRate * 120L / 1000L).toInt()
+        val total = pad * 2 + pieces.sumOf { it.size }
+        val samples = FloatArray(total)
+        var pos = pad
+        for (piece in pieces) {
+            piece.copyInto(samples, pos)
+            pos += piece.size
+        }
+        // Fade in/out 30 ms di ujung suara (bukan di bantalan).
+        val fade = minOf((sampleRate * 30L / 1000L).toInt(), maxOf(0, total - pad * 2) / 2)
+        for (i in 0 until fade) {
+            val gain = i.toFloat() / fade.toFloat()
+            samples[pad + i] *= gain
+            samples[total - pad - 1 - i] *= gain
+        }
+        return samples to sampleRate
+    }
+
+    /**
      * Sintesis + putar satu kalimat sampai selesai. Audio focus diminta
      * dengan ducking supaya musik latar mengecil, bukan berhenti total.
      * Panggil dari thread latar.
@@ -131,30 +192,15 @@ class TtsEngine(private val context: Context) {
         speed: Float,
         voice: VoiceChoice = VoiceChoice.DEFAULT,
     ) {
-        ensureLoaded(voice)
-        val engine = tts ?: throw IllegalStateException("Mesin suara belum siap")
-        val audio = if (voice.isSupertonic) {
-            engine.generateWithConfig(
-                text,
-                GenerationConfig(
-                    speed = speed.coerceIn(0.7f, 1.5f),
-                    sid = voice.sid,
-                    numSteps = 8,
-                    extra = mapOf("lang" to "id"),
-                ),
-            )
-        } else {
-            engine.generate(text, voice.sid, speed.coerceIn(0.7f, 1.5f))
-        }
-        val samples = audio.samples
+        val (samples, sampleRate) = synthesize(text, speed, voice)
         if (samples.isEmpty()) {
             Log.w(TAG, "sintesis kosong untuk teks: $text")
             return
         }
-        playPcm(samples, audio.sampleRate)
+        playPcm(samples, sampleRate)
     }
 
-    private fun playPcm(samples: FloatArray, sampleRate: Int) {
+    fun playPcm(samples: FloatArray, sampleRate: Int) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val attributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)

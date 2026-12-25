@@ -14,6 +14,8 @@ import android.util.Log
 import io.github.jwdeveloper.tiktok.api.live.LiveClient
 import io.github.jwdeveloper.tiktok.client.TikTokLive
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -57,6 +59,10 @@ object ReaderState {
     private val _ttsReady = MutableStateFlow(false)
     val ttsReady: StateFlow<Boolean> = _ttsReady
 
+    /** Catatan mode suara terakhir (online jalan / fallback offline). */
+    private val _voiceStatus = MutableStateFlow("")
+    val voiceStatus: StateFlow<String> = _voiceStatus
+
     fun setStatus(status: ReaderStatus, text: String) {
         _status.value = status
         _statusText.value = text
@@ -72,6 +78,8 @@ object ReaderState {
     }
 
     fun setTtsReady(v: Boolean) { _ttsReady.value = v }
+
+    fun setVoiceStatus(text: String) { _voiceStatus.value = text }
 }
 
 /**
@@ -85,7 +93,7 @@ class LiveReaderService : Service() {
     private var client: LiveClient? = null
     private var connectJob: Job? = null
     private var speechJob: Job? = null
-    private val queue = SpeechQueue(maxSize = 8)
+    private val queue = SpeechQueue(maxSize = 3, maxAgeMs = 10_000L)
     @Volatile private var stopping = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -445,33 +453,116 @@ class LiveReaderService : Service() {
         }
     }
 
+    /** Audio siap putar hasil sintesis (online MP3 / offline PCM). */
+    private sealed interface PreparedSpeech {
+        val offeredAtMs: Long
+        class Mp3(val bytes: ByteArray, override val offeredAtMs: Long) : PreparedSpeech
+        class Pcm(
+            val samples: FloatArray,
+            val sampleRate: Int,
+            override val offeredAtMs: Long,
+        ) : PreparedSpeech
+    }
+
+    /**
+     * Sintesis satu bacaan sesuai mode terpilih. Online gagal/timeout/
+     * tidak ada internet -> fallback Tutur offline + catatan status,
+     * tidak pernah bisu. Panggil dari thread latar (IO).
+     */
+    private fun prepareSpeech(text: String, offeredAtMs: Long): PreparedSpeech {
+        val settings = SettingsStore.load(this)
+        val edgeVoice = settings.voice.edgeVoiceName
+        if (edgeVoice != null) {
+            try {
+                val mp3 = EdgeTts.synthesize(edgeVoice, text)
+                ReaderState.setVoiceStatus(
+                    "Suara online ${settings.voice.label} berjalan"
+                )
+                return PreparedSpeech.Mp3(mp3, offeredAtMs)
+            } catch (e: Throwable) {
+                Log.w(TAG, "suara online gagal, fallback offline", e)
+                ReaderState.setVoiceStatus(
+                    "Suara online gagal (${e.message}), memakai suara " +
+                        "offline cadangan. Periksa internet bila berulang."
+                )
+            }
+        }
+        val (samples, sampleRate) = ttsEngine().synthesize(
+            text, settings.speechSpeed, settings.voice,
+        )
+        if (edgeVoice == null) {
+            ReaderState.setVoiceStatus("Suara offline ${settings.voice.label}")
+        }
+        return PreparedSpeech.Pcm(samples, sampleRate, offeredAtMs)
+    }
+
+    private fun playPrepared(prepared: PreparedSpeech) {
+        when (prepared) {
+            is PreparedSpeech.Mp3 -> EdgeTts.playMp3(applicationContext, prepared.bytes)
+            is PreparedSpeech.Pcm -> ttsEngine().playPcm(prepared.samples, prepared.sampleRate)
+        }
+    }
+
+    private fun pollQueueItem(): Pair<String, Long>? = synchronized(queue) {
+        val item = queue.pollItem()
+        ReaderState.setQueue(queue.size, queue.droppedCount)
+        item
+    }
+
+    /**
+     * Worker baca dengan prefetch: sintesis komentar berikutnya
+     * berjalan selagi yang sekarang diputar, supaya latensi jaringan
+     * suara online tidak jadi jeda kosong. Antrean maks 3 + umur maks
+     * 10 detik: yang basi dibuang, terbaru tidak tertahan yang lama.
+     * Jeda antar komentar 250 ms, ujung bacaan tidak dipotong.
+     */
     private fun startSpeechWorker() {
         speechJob?.cancel()
         speechJob = scope.launch(Dispatchers.Default) {
+            var prefetched: Deferred<PreparedSpeech>? = null
             while (isActive && !stopping) {
-                val next = synchronized(queue) {
-                    val item = queue.poll()
-                    ReaderState.setQueue(queue.size, queue.droppedCount)
-                    item
-                }
-                if (next == null) {
-                    delay(150L)
-                    continue
-                }
                 try {
-                    val settings = SettingsStore.load(this@LiveReaderService)
-                    withContext(Dispatchers.IO) {
-                        ttsEngine().speak(next, settings.speechSpeed, settings.voice)
+                    val prepared: PreparedSpeech
+                    val pending = prefetched
+                    prefetched = null
+                    if (pending != null) {
+                        prepared = pending.await()
+                    } else {
+                        var item = pollQueueItem()
+                        while (item == null && isActive && !stopping) {
+                            delay(150L)
+                            item = pollQueueItem()
+                        }
+                        if (item == null) break
+                        prepared = withContext(Dispatchers.IO) {
+                            prepareSpeech(item.first, item.second)
+                        }
                     }
+                    // Prefetch berikutnya sebelum memutar yang sekarang.
+                    val nextItem = pollQueueItem()
+                    if (nextItem != null) {
+                        prefetched = async(Dispatchers.IO) {
+                            prepareSpeech(nextItem.first, nextItem.second)
+                        }
+                    }
+                    val ageMs = System.currentTimeMillis() - prepared.offeredAtMs
+                    if (ageMs > queue.maxAgeMsValue) {
+                        synchronized(queue) {
+                            queue.noteDropped()
+                            ReaderState.setQueue(queue.size, queue.droppedCount)
+                        }
+                        Log.i(TAG, "bacaan basi dibuang umur=${ageMs}ms")
+                        continue
+                    }
+                    withContext(Dispatchers.IO) { playPrepared(prepared) }
                     ReaderState.setTtsReady(true)
+                    delay(250L)
                 } catch (e: CancellationException) {
+                    prefetched?.cancel()
                     throw e
                 } catch (e: Throwable) {
                     Log.e(TAG, "gagal membacakan komentar", e)
-                    ReaderState.setStatus(
-                        ReaderStatus.ERROR,
-                        "Suara gagal: ${e.message}",
-                    )
+                    ReaderState.setVoiceStatus("Suara gagal: ${e.message}")
                     delay(1000L)
                 }
             }
@@ -485,14 +576,14 @@ class LiveReaderService : Service() {
                     ReaderState.status.value,
                     "Menyiapkan suara, tunggu sebentar",
                 )
-                val settings = SettingsStore.load(this@LiveReaderService)
-                ttsEngine().ensureLoaded(settings.voice)
-                ReaderState.setTtsReady(true)
-                ttsEngine().speak(
+                // Tes memakai mode terpilih; online gagal -> fallback
+                // offline dengan catatan status (prepareSpeech).
+                val prepared = prepareSpeech(
                     "Halo, ini suara Sentika. Komentar live akan dibacakan seperti ini.",
-                    settings.speechSpeed,
-                    settings.voice,
+                    System.currentTimeMillis(),
                 )
+                ReaderState.setTtsReady(true)
+                playPrepared(prepared)
                 if (ReaderState.status.value != ReaderStatus.TERHUBUNG) {
                     ReaderState.setStatus(ReaderStatus.MATI, "Suara siap, belum terhubung")
                     stopForeground(STOP_FOREGROUND_REMOVE)

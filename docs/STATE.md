@@ -2,6 +2,35 @@
 
 ## Status
 
+- v1.2.2: suara utama Gadis online kecepatan NORMAL (keputusan
+  user 2026-12-26 dari contoh: semangat-1 normal "1 mendingan";
+  Gadis diperlambat -15% dinilai "lemes amat"; Tutur/Supertonic
+  perempuan dinilai tua, suara Inggris robot/kosong/tidak jelas,
+  ChatGPT dinilai lebih bagus tapi Gemini TTS gratis hanya
+  ~10 permintaan/hari sehingga tidak layak komentar live, ChatTTS
+  hanya Inggris/Mandarin + butuh GPU + noise sengaja). Syarat user:
+  muda, jelas, isinya sampai. Implementasi EdgeTts.kt: websocket
+  Read Aloud Microsoft + TrustedClientToken bawaan Edge + token DRM
+  Sec-MS-GEC v2 port dari edge-tts 7.4.2 (digest SHA-256
+  termodifikasi + CS64; unit test vektor token cocok). TIDAK resmi:
+  Microsoft bisa mengubah token/DRM/protokol atau membatasi IP
+  (terbukti 1006 saat contoh dibuat); maks 1 retry singkat, lalu
+  fallback otomatis Tutur offline + catatan status/log, tidak bisu.
+  Pilihan suara UI: Gadis (online, default migrasi sekali v3),
+  Ardi (online), Tutur offline 4 suara, Supertonic unduhan tetap.
+  Tes Suara memakai mode terpilih. Antrean utamakan TERBARU
+  (keluhan user antrean tidak siap komentar paling baru): maks 3
+  menunggu, umur maks 10 detik saat giliran baca, basi dibuang+
+  dihitung ditampilkan, unit test. Prefetch: sintesis berikutnya
+  selagi sekarang diputar. Awal/akhir aneh: bantalan hening 120 ms
+  + fade 30 ms audio offline; MP3 online diputar sampai tuntas
+  (completion listener), jeda antar komentar 250 ms. Offline
+  cadangan: default 0,75x + jeda frasa 220/380 ms + normalisasi
+  angka/slang (contoh kejelasan 4+5). versionCode 10202. Belum
+  terbukti di HP: latensi Edge di jaringan HP user, connect sampai
+  komentar terbaca Gadis, fallback saat online gagal, antrean
+  terbaru terasa di live ramai.
+
 - v1.2.1: penyebab "JsonObject not found in LiveData.Response"
   DIBUKTIKAN dengan uji reproduksi sebelum rilis (teguran user
   2026-12-26 "lu gak uji coba dulu kek untuk cari penyebabnya").

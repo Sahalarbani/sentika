@@ -174,8 +174,13 @@ class UsernameDanErrorTest {
 
     @Test
     fun suaraDefaultPilihanD() {
-        assertEquals(VoiceChoice.TUTUR_PEREMPUAN_3, VoiceChoice.DEFAULT)
-        assertEquals(2, VoiceChoice.DEFAULT.sid)
+        assertEquals(VoiceChoice.EDGE_GADIS, VoiceChoice.DEFAULT)
+        assertEquals("id-ID-GadisNeural", VoiceChoice.DEFAULT.edgeVoiceName)
+        assertTrue(VoiceChoice.DEFAULT.isOnline)
+        assertEquals(
+            VoiceChoice.TUTUR_PEREMPUAN_3,
+            VoiceChoice.DEFAULT.offlineFallback,
+        )
         assertEquals(
             VoiceChoice.SUPERTONIC_LAKI_LAKI,
             VoiceChoice.fromId("supertonic-m1"),
@@ -211,5 +216,73 @@ class UsernameDanErrorTest {
         assertEquals(ConnectFailureKind.SIGNING, failure.kind)
         assertFalse(failure.retryable)
         assertTrue(failure.message.contains("API key EulerStream"))
+    }
+}
+
+
+class AntreanTerbaruTest {
+    @Test
+    fun komentarBasiDibuangTerbaruDibaca() {
+        val queue = SpeechQueue(maxSize = 3, maxAgeMs = 10_000L)
+        assertTrue(queue.offer("lama", nowMs = 0L))
+        assertTrue(queue.offer("baru", nowMs = 9_000L))
+        // Di t=11 dtk "lama" basi (>10 dtk), "baru" masih segar.
+        assertEquals("baru", queue.poll(nowMs = 11_000L))
+        assertEquals(1L, queue.droppedCount)
+        assertNull(queue.poll(nowMs = 11_000L))
+    }
+
+    @Test
+    fun antreanPendekTidakMenahanTerbaru() {
+        val queue = SpeechQueue(maxSize = 3, maxAgeMs = 10_000L)
+        queue.offer("satu", nowMs = 0L)
+        queue.offer("dua", nowMs = 100L)
+        queue.offer("tiga", nowMs = 200L)
+        queue.offer("empat", nowMs = 300L)
+        assertEquals(3, queue.size)
+        assertEquals("dua", queue.poll(nowMs = 400L))
+    }
+}
+
+class OfflineSpeechTextTest {
+    @Test
+    fun normalisasiAngkaDanSlang() {
+        assertEquals(
+            "lagunya enak sekali, tembus sepuluh ribu laik",
+            OfflineSpeechText.normalize("lagunya enak banget, tembus 10 ribu like"),
+        )
+        assertEquals("seribu dua ratus", OfflineSpeechText.numberToWords(1200))
+        assertEquals("dua puluh lima", OfflineSpeechText.numberToWords(25))
+    }
+
+    @Test
+    fun segmenJedaFrasa() {
+        val segments = OfflineSpeechText.segments(
+            "Kak Asya, salam dari Grobogan. Semangat terus ya"
+        )
+        assertEquals(3, segments.size)
+        assertEquals(220L, segments[0].pauseAfterMs)
+        assertEquals(380L, segments[1].pauseAfterMs)
+        assertEquals(0L, segments[2].pauseAfterMs)
+    }
+}
+
+class EdgeDrmTest {
+    @Test
+    fun tokenDrmCocokVektorEdgeTts() {
+        // Vektor edge-tts 7.4.2 generate_sec_ms_gec_v2(1766700000).
+        assertEquals(
+            "CD5EEEEB2AF90D0B-" +
+                "700852C655DB6BCDB4EF91211D2B98ED6BC59A17A7B7EF47438D5D977E60AD54",
+            EdgeTts.secMsGec(1766700000L),
+        )
+    }
+
+    @Test
+    fun ssmlKecepatanNormalDanEscape() {
+        val ssml = EdgeTts.buildSsml("id-ID-GadisNeural", "halo <kak> & semua")
+        assertTrue(ssml.contains("rate='+0%'"))
+        assertTrue(ssml.contains("pitch='+0Hz'"))
+        assertTrue(ssml.contains("halo &lt;kak&gt; &amp; semua"))
     }
 }
