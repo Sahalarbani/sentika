@@ -1,0 +1,166 @@
+# PRD Sentika
+
+## Tujuan
+
+Sentika membantu user memberi like berulang saat menonton live tanpa harus
+mengetuk layar terus-menerus sampai capek. Nama Sentika dipilih user
+(2026-12-25) sebagai nama unik/netral: aplikasi sejenis dari Play Store
+sudah dikenal dan terdeteksi aplikasi target. Nama aplikasi, package
+(`id.sentika.app`), dan label aksesibilitas tidak memakai kata auto/click/like.
+
+## Temuan kunci user: like butuh double-tap
+
+Kata user (2026-12-25): dua ketuk cepat terhitung satu like, dan "kalau
+jedanya lama tiap ketuk gak kebaca". Artinya like di live memang butuh
+DOUBLE-TAP: dua ketuk cepat = 1 like, dan kalau jeda antar ketuknya
+kelamaan, tidak terbaca sebagai double-tap sehingga tidak jadi like sama
+sekali.
+
+## Keputusan final user: tap tanpa jeda
+
+Kata user (2026-12-25, menggantikan fase istirahat sebelumnya): "buat
+tanpa jeda atau tap tap tap tap". Tap terus-menerus beruntun seperti
+orang klik cepat tanpa berhenti. Tidak ada istirahat 5-15 detik, tidak
+ada jeda mikro 1-3 detik, tidak ada jeda panjang antar pasangan di mode
+default. Satu-satunya yang menghentikan aliran tap: user menekan Stop
+atau timer berhenti otomatis habis.
+
+Pola final mode default Manusia Cepat:
+
+- Aliran tap kontinu, jeda antar tap 130-230 ms, berubah
+  gradual/berkorelasi (naik-turun pelan seperti ritme jari, bukan angka
+  tetap dan bukan lompat acak), sehingga aplikasi live membacanya
+  sebagai double-tap beruntun (tiap 2 tap = 1 like).
+- Gelombang fase burst (target jeda 130-180 ms) dan fase biasa
+  (180-230 ms) bergantian tiap beberapa detik, tanpa jeda panjang di
+  antaranya. Jeda tidak pernah melewati 290 ms di mode ini, termasuk
+  saat slider kecepatan diubah.
+- Posisi drift pelan mengelilingi titik target dalam radius jitter
+  (default ±18 px), sesekali meleset sedikit lebih jauh. Durasi sentuh
+  bervariasi 40-90 ms.
+- Counter overlay menghitung perkiraan like (jumlah tap / 2) dan
+  menampilkan tap mentah juga.
+- Slider kecepatan mengatur rentang jeda antar tap. UI memperingatkan
+  bila jeda diatur di atas 300 ms (tidak terbaca double-tap) di mode
+  Acak Biasa.
+- Toggle istirahat acak dari mockup awal dihilangkan: istirahat bukan
+  perilaku default dan tidak ditawarkan, sesuai maunya user.
+
+Mode Acak Biasa: jeda antar tap uniform dalam rentang min-maks pilihan
+user (default 140-230 ms), tetap aliran tap kontinu berbasis pasangan
+yang sama, bukan tap tunggal berjeda panjang.
+
+Catatan koreksi: sempat ada tafsir awal lantai jeda 320 ms, lalu pola
+pasangan dengan jeda antar pasangan dan fase istirahat. Keduanya
+digantikan keputusan tap tanpa jeda di atas sebelum rilis pertama.
+
+## Mode utama: Rekam Gerakan di atas live
+
+Keputusan user 2026-12-25: "bikin apknya dulu buat rekam gerakan gw",
+lalu dikoreksi "gw rekam di atas live biar tau" — merekam DI ATAS
+aplikasi live langsung, bukan di area rekam dalam aplikasi, supaya
+terasa/terlihat konteks aslinya. Mode ini jalur utama, menggantikan
+tebakan ritme buatan; mode tap kontinu tanpa jeda tetap jadi fallback
+bila belum ada rekaman. Rekam di dalam aplikasi disediakan sebagai
+cadangan bila perekaman overlay bermasalah di HP user.
+
+Alur overlay perekam (TYPE_ACCESSIBILITY_OVERLAY dari service):
+
+1. User membuka live, menampilkan overlay Sentika, memencet Rekam pada
+   pill melayang, tap-tap seperti biasa di atas live, memencet
+   Berhenti, rekaman tersimpan.
+2. Lapisan tangkap sentuhan transparan layar penuh dengan indikator
+   seminimal mungkin: bingkai tipis pink. Pill kontrol melayang
+   "Rekam/Berhenti · counter tap · durasi" adalah window terpisah yang
+   ditambahkan sesudah lapisan tangkap (selalu di atas, selalu bisa
+   dipencet = jalan keluar darurat) dan bisa digeser.
+3. Masalah teknis: lapisan tangkap yang touchable menelan tap sehingga
+   aplikasi live di bawahnya tidak menerima like selama merekam.
+   Solusinya: setiap tap yang tertangkap dicatat (waktu, x/y layar
+   asli, durasi), lalu SEGERA diteruskan ke aplikasi di bawahnya dengan
+   dispatchGesture pada koordinat yang sama sambil lapisan tangkap
+   sesaat dibuat FLAG_NOT_TOUCHABLE, lalu dikembalikan touchable
+   setelah gesture selesai/dibatalkan. Penerusan diantrikan bila tap
+   berikutnya datang saat penerusan masih berjalan. Tap hasil
+   penerusan tidak ikut terekam karena lapisan sedang not-touchable
+   (cegah loop). Durasi gesture penerusan sependek wajar (40-90 ms),
+   latensi antri+gesture diukur dan dicatat log tag Sentika. Kegagalan
+   penerusan tercatat log, tampil di pill ("gagal terus N") dan pesan
+   error aplikasi, tidak diam.
+4. Risiko yang disadari: selama jendela not-touchable yang sesaat itu,
+   tap fisik user langsung masuk ke live tapi tidak terekam; delay
+   penerusan juga bisa memecah double-tap. Ini wajib dites user di HP:
+   apakah hati tetap muncul selama merekam dan apakah jumlah tap
+   terekam sama dengan tap fisiknya.
+5. Lapisan tangkap bersih total saat Berhenti/service mati (window
+   dihapus, overlay normal ditampilkan lagi); tidak ada window bocor
+   yang menghalangi layar.
+6. Rekaman minimum 10 tap, di bawah itu ditolak pesan jelas. UI
+   menganjurkan rekam 15-30 detik supaya loopnya panjang dan tidak
+   gampang dikenali pola ulangnya.
+7. Penyimpanan: satu rekaman aktif di filesDir/recording.json, format
+   {"version":1,"createdAtMs":...,"taps":[{"t":ms,"x":px,"y":px,"d":ms}]}
+   dengan x/y koordinat layar asli saat merekam. Tombol Rekam Ulang dan
+   Hapus; ringkasan tersimpan ditampilkan (tanggal, durasi, jumlah tap,
+   tap/detik). Multi-profil tidak dibuat di v1.
+8. Putar ulang: urutan tap dipetakan relatif terhadap centroid rekaman
+   ke titik target overlay yang digeser user (perilaku tunggal yang
+   dipilih dan didokumentasikan di sini; bukan koordinat asli), sehingga
+   pola geser jari user ikut terbawa ke mana pun titik digeser. Loop
+   terus tanpa jeda panjang: sambungan akhir-ke-awal memakai jeda antar
+   tap median rekaman. Tiap putaran variasi kecil: skala waktu acak ±3%
+   dan geser posisi keseluruhan beberapa px.
+9. Slider kecepatan putar 0,8x-1,2x, default 1,0x persis gerakan user.
+   Counter overlay: perkiraan like + tap terputar.
+10. Model data + logika loop/variasi murni di Recording.kt, ter-unit-test
+    (pemetaan centroid, sambungan loop, variasi, validasi).
+
+Mode rekam cadangan di dalam aplikasi: area tap besar, tombol
+Batal/Selesai di bar atas, statistik langsung (durasi, tap, tap/detik,
+perkiraan like), penjelasan "Tap di area ini seperti saat nonton live".
+
+## Fitur v1.0.0
+
+1. UI Compose Bahasa Indonesia, gelap netral (#121212), aksen pink
+   #E8436B, sesuai mockup yang disetujui user: kartu Rekaman Gerakan,
+   layar Rekam, status aksesibilitas,
+   pilihan mode ritme, slider kecepatan / rentang jeda antar tap, geser
+   posisi acak, berhenti otomatis (default 30 menit, bisa mati), tombol
+   Mulai/Stop, counter perkiraan like + tap mentah. Setting persisten
+   (SharedPreferences).
+2. AccessibilityService + dispatchGesture. Tidak membaca isi layar
+   (canRetrieveWindowContent=false). Kegagalan gesture dicatat di logcat
+   tag Sentika dan ditampilkan di UI, tidak gagal diam-diam.
+3. Overlay TYPE_ACCESSIBILITY_OVERLAY (tanpa izin gambar di atas aplikasi
+   lain): marker titik ketuk lingkaran putus-putus yang bisa digeser saat
+   berhenti dan tidak menelan ketukan saat berjalan
+   (FLAG_NOT_TOUCHABLE), pill melayang Mulai/Stop + counter. Overlay
+   dibersihkan saat service unbind/destroy.
+4. In-app update dari GitHub Releases Sahalarbani/sentika: cek senyap saat
+   aplikasi dibuka, panel hanya muncul bila ada versi baru, unduh ke file
+   .part, verifikasi ukuran/digest/package/versi/signature, pasang via
+   FileProvider, cek izin install. Kegagalan terlihat di UI dan log.
+5. Ikon launcher vektor: latar solid netral, ripple sentuh + hati.
+6. minSdk 26, targetSdk 34, compileSdk 36 (mengikuti template proyek user
+   yang CI-hijau). Build hanya di GitHub Actions, tidak ada build lokal.
+
+## Belum terbukti (tes HP pending)
+
+- Perekaman overlay di atas live: hati tetap muncul selama merekam
+  (penerusan tap bekerja), jumlah tap terekam sama dengan tap fisik,
+  double-tap tidak pecah karena delay penerusan, pill Berhenti selalu
+  bisa dipencet, dan lapisan tangkap bersih total setelah berhenti.
+- Hasil putaran rekaman terbaca double-tap beruntun di aplikasi live
+  asli atau tidak, dan apakah pola loop terasa dikenali.
+- Ambang persis jeda antar tap di aplikasi live asli: perlu dites user
+  dengan membandingkan counter pasangan Sentika vs hati yang muncul.
+  Tiap aplikasi live bisa beda; aliran 130-230 ms bisa saja terbaca
+  berbeda (mis. sebagian tap terbuang atau like terhitung lebih lambat).
+- Overlay marker/pill di atas aplikasi live, drag, dan FLAG_NOT_TOUCHABLE
+  saat berjalan.
+- Gesture dispatchGesture benar-benar terbaca double-tap beruntun oleh
+  aplikasi live target.
+- Timer berhenti otomatis dan perilaku saat layar mati / aplikasi target
+  ditutup.
+- In-app update dari v1.0.0 ke rilis berikutnya (baru terbukti setelah
+  ada rilis lebih baru).

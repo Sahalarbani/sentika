@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sentika</string>
+    <string name="accessibility_description">Sentika membantu mengetuk titik yang Anda pilih di layar saat menonton live, dengan ritme yang Anda atur sendiri. Sentika tidak membaca isi layar.</string>
+</resources>
