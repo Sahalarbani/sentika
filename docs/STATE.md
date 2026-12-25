@@ -2,6 +2,36 @@
 
 ## Status
 
+- v1.1.1: perbaikan crash Hubungkan (bukti logcat HP user 2026-12-25
+  22:03 dan 22:04 WIB, dua kali sama persis):
+  `IncompatibleClassChangeError: Found class
+  id.sentika.httpcompat.HttpRequest$Builder, but interface was
+  expected` di HttpClient.prepareRequest -> TikTokLiveHttpClient
+  .getLiveUserData -> tryConnect. Akar: di JDK asli
+  `java.net.http.HttpRequest.Builder` adalah INTERFACE, shim dibuat
+  sebagai class, bytecode library memanggil invokeinterface, ART
+  menolak. Audit menyeluruh semua referensi jar terpatch menemukan
+  pola yang sama di `HttpClient$Builder` (5 invokeinterface) dan dua
+  method hilang di HttpRequest (`expectContinue()`, `version()`),
+  yang akan jadi NoSuchMethodError berikutnya. Perbaikan:
+  HttpRequest/HttpClient jadi abstract class, kedua Builder jadi
+  interface + implementasi internal, Image jadi abstract, method
+  hilang ditambah. Verifikasi baru `tools/verify_shim_refs.py` jalan
+  di CI: memindai constant pool + bytecode jar terpatch, memastikan
+  invokeinterface/invokevirtual/invokestatic/field/extends/implements
+  ke shim cocok jenis tipe dan method/field ada; terbukti menangkap
+  mismatch v1.1.0 (21 temuan) dan lolos sesudah perbaikan (143
+  referensi diperiksa). Pertahanan runtime: connect, worker suara,
+  tes suara menangkap Throwable (Error bukan Exception, itu sebabnya
+  catch lama tidak menangkap), callback event dibungkus guard;
+  kegagalan library jadi status error UI, tidak pernah crash.
+  Pelajaran: compile hijau != runtime cocok untuk jar yang di-patch;
+  shim harus cocok interface/class persis dengan JDK. versionCode
+  10101. Belum terbukti di HP sampai user menekan Hubungkan lagi;
+  titik gagal berikutnya di jalur library (signing/websocket/
+  protobuf) masih mungkin, sekarang harus muncul sebagai status
+  error, bukan crash.
+
 - v1.1.0: Baca Komentar Live gabung ke Sentika (keputusan user
   2026-12-25). TikTokLiveJava 1.13.1-Release dari JitPack di-patch
   bytecode-nya saat CI (java.net.http tidak ada di Android) ke shim

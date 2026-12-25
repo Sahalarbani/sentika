@@ -25,29 +25,102 @@ import javax.net.ssl.SSLSession;
  * proxy selector) dan send() sinkron. Android tidak menyediakan
  * java.net.http, jadi jar library di-patch ke paket ini saat build CI
  * (tools/patch_tiktok_jar.py).
+ *
+ * PENTING: jenis tipe harus sama persis dengan JDK asli: HttpClient
+ * abstract class, HttpClient.Builder INTERFACE. Shim v1.1.0 membuat
+ * Builder sebagai class; itu kelas crash IncompatibleClassChangeError
+ * yang sama dengan HttpRequest.Builder. Lihat tools/verify_shim_refs.py.
  */
-public final class HttpClient {
+public abstract class HttpClient {
     public enum Version { HTTP_1_1, HTTP_2 }
     public enum Redirect { NEVER, ALWAYS, NORMAL }
 
+    protected HttpClient() {}
+
+    public static Builder newBuilder() { return new BuilderImpl(); }
+    public static HttpClient newHttpClient() { return new BuilderImpl().build(); }
+
+    public abstract Redirect followRedirects();
+    public abstract Optional<Duration> connectTimeout();
+    public abstract Optional<CookieHandler> cookieHandler();
+    public abstract Optional<ProxySelector> proxy();
+    public abstract Version version();
+
+    public abstract <T> HttpResponse<T> send(HttpRequest request,
+                                    HttpResponse.BodyHandler<T> handler)
+            throws IOException, InterruptedException;
+
+    /** Interface, sama seperti java.net.http.HttpClient.Builder di JDK. */
+    public interface Builder {
+        Builder cookieHandler(CookieHandler cookieHandler);
+        Builder connectTimeout(Duration duration);
+        Builder executor(java.util.concurrent.Executor executor);
+        Builder followRedirects(Redirect policy);
+        Builder version(Version version);
+        Builder priority(int priority);
+        Builder proxy(ProxySelector proxySelector);
+        Builder authenticator(java.net.Authenticator authenticator);
+        HttpClient build();
+    }
+
+    private static final class BuilderImpl implements Builder {
+        private Redirect followRedirects = Redirect.NEVER;
+        private Duration connectTimeout;
+        private ProxySelector proxySelector;
+        private CookieHandler cookieHandler;
+
+        @Override public Builder followRedirects(Redirect redirect) {
+            this.followRedirects = redirect; return this;
+        }
+        @Override public Builder connectTimeout(Duration timeout) {
+            this.connectTimeout = timeout; return this;
+        }
+        @Override public Builder proxy(ProxySelector selector) {
+            this.proxySelector = selector; return this;
+        }
+        @Override public Builder cookieHandler(CookieHandler handler) {
+            this.cookieHandler = handler; return this;
+        }
+        @Override public Builder version(Version version) { return this; }
+        @Override public Builder executor(java.util.concurrent.Executor e) {
+            return this;
+        }
+        @Override public Builder priority(int priority) { return this; }
+        @Override public Builder authenticator(java.net.Authenticator a) {
+            return this;
+        }
+        @Override public HttpClient build() { return new Impl(this); }
+    }
+
+    private static final class Impl extends HttpClient {
     private final Redirect followRedirects;
     private final Duration connectTimeout;
     private final ProxySelector proxySelector;
+    private final CookieHandler cookieHandler;
 
-    private HttpClient(Builder b) {
+    Impl(BuilderImpl b) {
         this.followRedirects = b.followRedirects;
         this.connectTimeout = b.connectTimeout;
         this.proxySelector = b.proxySelector;
+        this.cookieHandler = b.cookieHandler;
         if (b.cookieHandler != null && CookieHandler.getDefault() == null) {
             CookieHandler.setDefault(b.cookieHandler);
         }
     }
 
-    public static Builder newBuilder() { return new Builder(); }
-    public static HttpClient newHttpClient() { return new Builder().build(); }
-    public Redirect followRedirects() { return followRedirects; }
+    @Override public Redirect followRedirects() { return followRedirects; }
+    @Override public Optional<Duration> connectTimeout() {
+        return Optional.ofNullable(connectTimeout);
+    }
+    @Override public Optional<CookieHandler> cookieHandler() {
+        return Optional.ofNullable(cookieHandler);
+    }
+    @Override public Optional<ProxySelector> proxy() {
+        return Optional.ofNullable(proxySelector);
+    }
+    @Override public Version version() { return Version.HTTP_1_1; }
 
-    public <T> HttpResponse<T> send(HttpRequest request,
+    @Override public <T> HttpResponse<T> send(HttpRequest request,
                                     HttpResponse.BodyHandler<T> handler)
             throws IOException, InterruptedException {
         URI uri = request.uri();
@@ -184,25 +257,5 @@ public final class HttpClient {
         }
     }
 
-    public static final class Builder {
-        private Redirect followRedirects = Redirect.NEVER;
-        private Duration connectTimeout;
-        private ProxySelector proxySelector;
-        private CookieHandler cookieHandler;
-
-        public Builder followRedirects(Redirect redirect) {
-            this.followRedirects = redirect; return this;
-        }
-        public Builder connectTimeout(Duration timeout) {
-            this.connectTimeout = timeout; return this;
-        }
-        public Builder proxy(ProxySelector selector) {
-            this.proxySelector = selector; return this;
-        }
-        public Builder cookieHandler(CookieHandler handler) {
-            this.cookieHandler = handler; return this;
-        }
-        public Builder version(Version version) { return this; }
-        public HttpClient build() { return new HttpClient(this); }
     }
 }

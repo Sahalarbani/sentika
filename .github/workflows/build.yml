@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "1.1.0"
+  APP_VERSION: "1.1.1"
 
 jobs:
   build:
@@ -61,6 +61,10 @@ jobs:
           if unzip -p app/libs/tiktok-api-patched.jar app/libs/tiktok-client-patched.jar | strings | grep -q "java/net/http"; then
             echo "masih ada referensi java/net/http"; exit 1
           fi
+          # Guard crash v1.1.0: setiap referensi jar terpatch ke shim
+          # httpcompat harus cocok jenis tipe (interface/class) dan
+          # method/field-nya. Compile hijau TIDAK menangkap ini.
+          python3 tools/verify_shim_refs.py app/src/main/java/id/sentika/httpcompat app/libs/tiktok-api-patched.jar app/libs/tiktok-client-patched.jar
           ls -la app/libs/
 
       - name: Decode keystore rilis
@@ -106,5 +110,5 @@ jobs:
           else
             gh release create "v$APP_VERSION" "$APK" \
               --title "Sentika v$APP_VERSION" \
-              --notes "Sentika v$APP_VERSION. Baru: Baca Komentar Live. Hubungkan username host TikTok, komentar dibacakan suara offline bawaan aplikasi (sherpa-onnx + model Piper Indonesia di dalam APK, tanpa TTS HP dan tanpa login TikTok), jalan di background dengan notifikasi, musik latar mengecil saat komentar dibacakan. Perbaikan overlay v1.0.1 tetap termasuk. Ukuran APK besar karena model suara dan runtime dibundel. Lihat README dan docs/PRD.md."
+              --notes "Sentika v$APP_VERSION. Perbaikan crash saat menekan Hubungkan di Baca Komentar Live (v1.1.0 crash karena shim HttpRequest.Builder/HttpClient.Builder dibuat sebagai class padahal di JDK interface). Sekarang kedua Builder interface seperti JDK, ada verifikasi otomatis di CI untuk semua referensi shim, dan kegagalan library menjadi status error di aplikasi, bukan crash. Fitur Baca Komentar Live, suara offline bawaan, dan perbaikan overlay tetap termasuk."
           fi

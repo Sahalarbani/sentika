@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,6 +134,19 @@ class LiveReaderService : Service() {
         stopSelf()
     }
 
+    /**
+     * Callback event datang dari thread library. Error apa pun di badan
+     * callback (termasuk Error linkage library) dicatat dan ditelan di
+     * sini supaya tidak pernah membunuh aplikasi.
+     */
+    private inline fun guardCallback(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Throwable) {
+            Log.e(TAG, "callback $name gagal", e)
+        }
+    }
+
     private fun connect(username: String) {
         stopping = false
         connectJob?.cancel()
@@ -162,15 +176,15 @@ class LiveReaderService : Service() {
                             cfg.setPrintToConsole(false)
                             cfg.httpSettings.timeout = Duration.ofSeconds(15)
                         }
-                        .onConnected { _, _ ->
+                        .onConnected { _, _ -> guardCallback("onConnected") {
                             Log.i(TAG, "terhubung ke @$username")
                             ReaderState.setStatus(
                                 ReaderStatus.TERHUBUNG,
                                 "Terhubung ke live @$username",
                             )
                             updateNotification("Membaca komentar @$username")
-                        }
-                        .onComment { _, event ->
+                        } }
+                        .onComment { _, event -> guardCallback("onComment") {
                             val sender = event.user?.profileName
                                 ?.takeIf { it.isNotBlank() }
                                 ?: event.user?.name.orEmpty()
@@ -180,8 +194,8 @@ class LiveReaderService : Service() {
                             val current = SettingsStore.load(this@LiveReaderService)
                             CommentText.spokenComment(sender, event.text.orEmpty(), current.readSenderName)
                                 ?.let { offerSpeech(it) }
-                        }
-                        .onGift { _, event ->
+                        } }
+                        .onGift { _, event -> guardCallback("onGift") {
                             val current = SettingsStore.load(this@LiveReaderService)
                             if (current.announceGift) {
                                 val sender = event.user?.profileName
@@ -190,8 +204,8 @@ class LiveReaderService : Service() {
                                 CommentText.spokenGift(sender, event.gift?.name.orEmpty(), event.combo)
                                     ?.let { offerSpeech(it) }
                             }
-                        }
-                        .onFollow { _, event ->
+                        } }
+                        .onFollow { _, event -> guardCallback("onFollow") {
                             val current = SettingsStore.load(this@LiveReaderService)
                             if (current.announceFollow) {
                                 val sender = event.user?.profileName
@@ -199,17 +213,17 @@ class LiveReaderService : Service() {
                                     ?: event.user?.name.orEmpty()
                                 CommentText.spokenFollow(sender)?.let { offerSpeech(it) }
                             }
-                        }
-                        .onLiveEnded { _, _ ->
+                        } }
+                        .onLiveEnded { _, _ -> guardCallback("onLiveEnded") {
                             ReaderState.setStatus(
                                 ReaderStatus.TIDAK_LIVE,
                                 "Live @$username sudah selesai",
                             )
-                        }
-                        .onError { _, event ->
+                        } }
+                        .onError { _, event -> guardCallback("onError") {
                             Log.e(TAG, "error TikTokLiveJava", event.exception)
-                        }
-                        .onDisconnected { _, event ->
+                        } }
+                        .onDisconnected { _, event -> guardCallback("onDisconnected") {
                             Log.i(TAG, "terputus code=${event.code} reason=${event.reason}")
                             if (!stopping &&
                                 ReaderState.status.value == ReaderStatus.TERHUBUNG
@@ -219,7 +233,7 @@ class LiveReaderService : Service() {
                                     "Koneksi terputus (${event.reason})",
                                 )
                             }
-                        }
+                        } }
                         .build()
                     client = liveClient
                     // buildAndConnect/connect memblokir thread ini selama
@@ -237,7 +251,13 @@ class LiveReaderService : Service() {
                     if (stopping) break
                     if (ReaderState.status.value == ReaderStatus.TIDAK_LIVE) break
                     throw IllegalStateException("Koneksi live terputus")
-                } catch (e: Exception) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // Throwable, bukan Exception: kegagalan library bisa
+                    // berupa Error (IncompatibleClassChangeError di v1.1.0
+                    // lolos dari catch Exception dan app crash). Kegagalan
+                    // library harus jadi status error, tidak pernah crash.
                     if (stopping) break
                     Log.e(TAG, "koneksi gagal percobaan $attempt", e)
                     val message = humanError(e, username)
@@ -266,7 +286,7 @@ class LiveReaderService : Service() {
     }
 
     /** Pesan manusiawi + true bila host tidak live/tidak ditemukan. */
-    private fun humanError(e: Exception, username: String): Pair<String, Boolean> {
+    private fun humanError(e: Throwable, username: String): Pair<String, Boolean> {
         val name = e.javaClass.simpleName
         val msg = e.message.orEmpty()
         return when {
@@ -309,7 +329,9 @@ class LiveReaderService : Service() {
                         ttsEngine().speak(next, settings.speechSpeed)
                     }
                     ReaderState.setTtsReady(true)
-                } catch (e: Exception) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
                     Log.e(TAG, "gagal membacakan komentar", e)
                     ReaderState.setStatus(
                         ReaderStatus.ERROR,
@@ -340,7 +362,9 @@ class LiveReaderService : Service() {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
                 Log.e(TAG, "tes suara gagal", e)
                 ReaderState.setStatus(ReaderStatus.ERROR, "Tes suara gagal: ${e.message}")
             }

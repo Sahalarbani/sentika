@@ -13,8 +13,8 @@ android {
         applicationId = "id.sentika.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10100
-        versionName = "1.1.0"
+        versionCode = 10101
+        versionName = "1.1.1"
         vectorDrawables { useSupportLibrary = true }
         // Native sherpa-onnx hanya untuk ABI HP nyata; x86 dibuang supaya
         // APK tidak meledak. armeabi-v7a dipertahankan untuk HP 32-bit.
