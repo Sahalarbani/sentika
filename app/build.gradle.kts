@@ -83,6 +83,8 @@ dependencies {
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("com.google.protobuf:protobuf-java:4.26.1")
     implementation("org.java-websocket:Java-WebSocket:1.5.5")
+    // DI runtime yang dipakai TikTokLiveJava saat build() (bukan hanya build-time).
+    implementation("com.github.jwdeveloper.DepenDance:DepenDance-Full:0.0.18-Release")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

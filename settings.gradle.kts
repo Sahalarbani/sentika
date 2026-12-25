@@ -16,6 +16,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // DepenDance, dependensi runtime TikTokLiveJava.
+        maven {
+            url = uri("https://jitpack.io")
+            content { includeGroup("com.github.jwdeveloper.DepenDance") }
+        }
     }
 }
 rootProject.name = "Sentika"

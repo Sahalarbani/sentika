@@ -12,3 +12,4 @@
 # Shim pengganti java.net.http untuk jar yang di-patch.
 -keep class id.sentika.httpcompat.** { *; }
 -keep class id.sentika.app.LiveReaderService { *; }
+-keep class io.github.jwdeveloper.dependance.** { *; }
