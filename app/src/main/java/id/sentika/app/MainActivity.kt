@@ -125,7 +125,8 @@ private fun SentikaScreen() {
             onCancel = { showRecordScreen = false },
             onSaved = { saved ->
                 recording = saved
-                update(settings.copy(useRecording = true))
+                settings = settings.copy(useRecording = true)
+                SettingsStore.save(context, settings)
                 showRecordScreen = false
             },
         )

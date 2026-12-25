@@ -28,4 +28,8 @@
 
 ## Known CI Failure Patterns
 
-- (belum ada)
+- Fungsi lokal Compose (`fun update`) tidak bisa dipanggil dari blok
+  yang ditulis sebelum deklarasinya: `Unresolved reference 'update'`
+  (CI 51798532055). Blok early-return layar Rekam harus memakai
+  assignment + SettingsStore.save langsung, atau deklarasikan helper
+  sebelum blok itu.
