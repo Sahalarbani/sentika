@@ -189,8 +189,7 @@ class LiveReaderService : Service() {
                                 ReaderStatus.TIDAK_LIVE,
                                 "@$username terdeteksi tidak live oleh TikTok. " +
                                     "Bila di aplikasi TikTok host sedang live, " +
-                                    "kirim screenshot status ini.
-" +
+                                    "kirim screenshot status ini.\n" +
                                     "Detail: ${LiveProbeLogic.detail(probe)}",
                             )
                             break
@@ -199,8 +198,7 @@ class LiveReaderService : Service() {
                             ReaderState.setStatus(
                                 ReaderStatus.ERROR,
                                 "Username @$username tidak ditemukan di TikTok. " +
-                                    "Periksa ejaannya.
-" +
+                                    "Periksa ejaannya.\n" +
                                     "Detail: ${LiveProbeLogic.detail(probe)}",
                             )
                             break
@@ -209,8 +207,7 @@ class LiveReaderService : Service() {
                             ReaderState.setStatus(
                                 ReaderStatus.ERROR,
                                 "TikTok menolak parameter permintaan data live " +
-                                    "(params_error). Ini bukan username salah.
-" +
+                                    "(params_error). Ini bukan username salah.\n" +
                                     "Detail: ${LiveProbeLogic.detail(probe)}",
                             )
                             break
