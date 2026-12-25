@@ -13,9 +13,12 @@ android {
         applicationId = "id.sentika.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10001
-        versionName = "1.0.1"
+        versionCode = 10100
+        versionName = "1.1.0"
         vectorDrawables { useSupportLibrary = true }
+        // Native sherpa-onnx hanya untuk ABI HP nyata; x86 dibuang supaya
+        // APK tidak meledak. armeabi-v7a dipertahankan untuk HP 32-bit.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -46,6 +49,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // TikTokLiveJava memakai API Java 16 (List.of, Stream.toList, dll).
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
@@ -69,6 +74,15 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Diunduh + diverifikasi checksum + di-patch saat CI (lihat workflow):
+    // sherpa-onnx AAR, model Piper di assets, jar TikTokLiveJava.
+    implementation(files("libs/sherpa-onnx.aar"))
+    implementation(files("libs/tiktok-api-patched.jar"))
+    implementation(files("libs/tiktok-client-patched.jar"))
+    implementation("com.google.code.gson:gson:2.10.1")
+    implementation("com.google.protobuf:protobuf-java:4.26.1")
+    implementation("org.java-websocket:Java-WebSocket:1.5.5")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

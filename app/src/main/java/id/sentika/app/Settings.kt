@@ -15,6 +15,12 @@ data class SentikaSettings(
     /** Putar rekaman gerakan user (jalur utama bila rekaman ada). */
     val useRecording: Boolean = true,
     val playbackSpeed: Float = 1f,
+    /** Baca Komentar Live: username TikTok host (tanpa @). */
+    val tiktokUsername: String = "",
+    val readSenderName: Boolean = true,
+    val announceGift: Boolean = true,
+    val announceFollow: Boolean = false,
+    val speechSpeed: Float = 1f,
 )
 
 object SettingsStore {
@@ -34,6 +40,11 @@ object SettingsStore {
             timerMinutes = p.getInt("timerMinutes", 30).coerceIn(0, 600),
             useRecording = p.getBoolean("useRecording", true),
             playbackSpeed = p.getFloat("playbackSpeed", 1f).coerceIn(0.8f, 1.2f),
+            tiktokUsername = p.getString("tiktokUsername", "") ?: "",
+            readSenderName = p.getBoolean("readSenderName", true),
+            announceGift = p.getBoolean("announceGift", true),
+            announceFollow = p.getBoolean("announceFollow", false),
+            speechSpeed = p.getFloat("speechSpeed", 1f).coerceIn(0.7f, 1.5f),
         )
     }
 
@@ -47,6 +58,11 @@ object SettingsStore {
             .putInt("timerMinutes", s.timerMinutes)
             .putBoolean("useRecording", s.useRecording)
             .putFloat("playbackSpeed", s.playbackSpeed)
+            .putString("tiktokUsername", s.tiktokUsername)
+            .putBoolean("readSenderName", s.readSenderName)
+            .putBoolean("announceGift", s.announceGift)
+            .putBoolean("announceFollow", s.announceFollow)
+            .putFloat("speechSpeed", s.speechSpeed)
             .apply()
     }
 

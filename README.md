@@ -39,6 +39,29 @@ double-tap beruntun (tiap dua tap satu like). Jeda antar tap di atas
 
 Kecepatan, geser posisi acak, dan timer berhenti otomatis. Semua tersimpan di perangkat.
 
+## Baca Komentar Live
+
+Tab **Baca Komentar**: masukkan username host TikTok yang sedang live,
+tekan **Hubungkan**, dan komentar yang masuk dibacakan dengan suara
+offline bawaan Sentika (sherpa-onnx + model Piper Indonesia di dalam
+APK, tanpa TTS HP dan tanpa login TikTok). Jalan di background dengan
+notifikasi dan tombol Berhenti; musik latar mengecil saat komentar
+dibacakan. Komentar emoji saja, tautan, dan spam berulang disaring.
+Tombol **Tes Suara** membacakan kalimat contoh dan bekerja offline
+(coba mode pesawat). Ukuran APK besar karena model suara dan runtime
+dibundel di dalamnya.
+
+Pembaca komentar memakai TikTokLiveJava, library tidak resmi hasil
+reverse engineering; TikTok bisa mengubah protokolnya kapan saja
+sehingga koneksi bisa berhenti bekerja.
+
+## Lisensi pihak ketiga
+
+- sherpa-onnx: Apache-2.0 (github.com/k2-fsa/sherpa-onnx)
+- TikTokLiveJava: MIT (github.com/jwdeveloper/TikTokLiveJava)
+- Suara Piper id_ID-news_tts-medium: mengikuti lisensi dataset/model
+  card di dalam paket model; espeak-ng-data: GPL-3.0
+
 ## Update
 
 Sentika mengecek GitHub Releases saat dibuka dan menawarkan update di
@@ -46,6 +69,8 @@ dalam aplikasi bila ada versi baru.
 
 ## Privasi
 
-Sentika hanya melakukan ketukan pada titik pilihanmu. Sentika tidak
-membaca isi layar, tidak mengumpulkan data, dan hanya terhubung ke GitHub
-untuk mengecek update.
+Sentika hanya melakukan ketukan pada titik pilihanmu dan, bila kamu
+menghubungkannya, membaca komentar live publik dari username yang kamu
+masukkan. Sentika tidak membaca isi layar dan tidak mengumpulkan data.
+Koneksi jaringan: GitHub untuk mengecek update, dan layanan live TikTok
+saat Baca Komentar terhubung. Suara dihasilkan offline di perangkat.

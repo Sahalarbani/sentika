@@ -40,6 +40,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -120,6 +122,7 @@ private fun SentikaScreen() {
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var recording by remember { mutableStateOf(RecordingStore.load(context)) }
     var showRecordScreen by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(0) }
 
     if (showRecordScreen) {
         RecordScreen(
@@ -158,7 +161,39 @@ private fun SentikaScreen() {
         }
     }
 
-    Scaffold(containerColor = Bg) { innerPadding ->
+    Scaffold(
+        containerColor = Bg,
+        bottomBar = {
+            NavigationBar(containerColor = Surface) {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Filled.Favorite, contentDescription = null) },
+                    label = { Text("Ketuk Live") },
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                    label = { Text("Baca Komentar") },
+                )
+            }
+        },
+    ) { innerPadding ->
+        if (selectedTab == 1) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .background(Bg)
+            ) {
+                ReaderScreen(
+                    settings = settings,
+                    onSettingsChange = { update(it) },
+                )
+            }
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()

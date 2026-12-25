@@ -198,3 +198,54 @@ Perilaku v1.0.1:
 - Perbaikan overlay v1.0.1 di HP: overlay tidak muncul sendiri setelah
   update/aksesibilitas aktif, X menyembunyikan total, toggle di aplikasi
   menampilkan lagi, X saat berjalan menghentikan ketukan dulu.
+
+
+## Fitur v1.1.0: Baca Komentar Live
+
+Keputusan user 2026-12-25: fitur baca komentar TikTok Live digabung ke
+Sentika, TTS offline build-in, model suara langsung di APK. Alasan TTS
+build-in: TTS bawaan HP kadang tidak support. Sentika TIDAK memakai
+TextToSpeech bawaan HP sama sekali.
+
+- Tab Baca Komentar: input username host (tersimpan), Hubungkan/
+  Putuskan, status jelas (menghubungkan/terhubung/tidak live/error
+  dengan sebab manusiawi), daftar komentar terakhir, antrean baca,
+  tombol Tes Suara. Tidak butuh login TikTok.
+- Konektor TikTokLiveJava 1.13.1-Release dari JitPack. Library TIDAK
+  RESMI hasil reverse engineering: TikTok bisa mengubah protokol
+  Webcast kapan saja dan koneksi bisa berhenti bekerja tanpa
+  pemberitahuan. Kegagalan koneksi/signing ditampilkan sebagai error
+  manusiawi; retry terbatas 3 kali untuk error jaringan, tidak ada
+  retry untuk host tidak live/tidak ditemukan.
+- Android tidak menyediakan java.net.http/java.awt/javax.imageio/
+  java.util.concurrent.Flow yang dipakai library. Jar dari JitPack
+  di-patch saat CI (tools/patch_tiktok_jar.py, checksum jar diverifikasi)
+  mengganti referensi paket itu ke shim Sentika id.sentika.httpcompat
+  berbasis HttpURLConnection. Core library desugaring aktif untuk API
+  Java 16 library.
+- TTS: sherpa-onnx 1.13.4 (AAR diunduh saat CI, checksum diverifikasi)
+  + model Piper id_ID-news_tts-medium yang DIBUNDEL di assets APK
+  (tarball resmi sherpa-onnx tts-models diambil saat CI, checksum
+  SHA-256 634b0169... diverifikasi, tidak di-commit mentah ke repo).
+  Model diekstrak sekali dari assets ke filesDir dengan penanda versi.
+  Lisensi: sherpa-onnx Apache-2.0, TikTokLiveJava MIT, suara Piper
+  mengikuti lisensi dataset/model card di dalam paket model,
+  espeak-ng-data GPL-3.0.
+- ABI native dibatasi arm64-v8a + armeabi-v7a. APK jadi besar
+  (model ~64 MB + runtime) dan itu dilaporkan apa adanya.
+- Antrean baca: filter emoji-saja/link/mention/spam berulang, potong
+  komentar sangat panjang, antrean maks 8 (terlama dibuang dan
+  dihitung), toggle baca nama pengirim, umumkan hadiah (default nyala)
+  dan pengikut baru (default mati), kecepatan bicara diatur.
+- Background: foreground service mediaPlayback dengan notifikasi
+  status + tombol Berhenti; audio focus ducking supaya musik latar
+  mengecil saat komentar dibacakan, bukan berhenti total. Izin baru:
+  FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK,
+  POST_NOTIFICATIONS (diminta saat Hubungkan/Tes Suara).
+- Logika antrean/filter/pembersih teks murni di CommentReader.kt dan
+  ter-unit-test di CI.
+
+Belum terbukti v1.1.0 (tes HP pending): koneksi TikTok asli (live dan
+tidak live), kualitas/kecepatan suara model di HP user, ducking musik
+latar, ketahanan background, penerusan komentar saat aplikasi live
+dibuka, dan in-app update dari v1.0.1 ke v1.1.0 yang jauh lebih besar.

@@ -2,6 +2,17 @@
 
 ## Status
 
+- v1.1.0: Baca Komentar Live gabung ke Sentika (keputusan user
+  2026-12-25). TikTokLiveJava 1.13.1-Release dari JitPack di-patch
+  bytecode-nya saat CI (java.net.http tidak ada di Android) ke shim
+  id.sentika.httpcompat; sherpa-onnx 1.13.4 AAR + model Piper
+  id_ID-news_tts-medium dibundel di APK, diambil saat CI dengan
+  checksum SHA-256 terverifikasi, tidak di-commit mentah. ABI
+  arm64-v8a + armeabi-v7a. Foreground service mediaPlayback +
+  notifikasi Berhenti, audio focus ducking. versionCode 10100.
+  Belum terbukti di HP: koneksi TikTok asli, suara model, ducking,
+  background, update dari v1.0.1.
+
 - v1.0.1: perbaikan overlay tidak bisa dihapus (bug user 2026-12-25
   21:37 WIB, screenshot overlay di atas Muse). Akar masalah:
   `onServiceConnected()` v1.0.0 langsung `showOverlay()` dan pill
