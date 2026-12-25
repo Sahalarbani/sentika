@@ -76,3 +76,110 @@ class CommentReaderTest {
         assertEquals(1, queue.size)
     }
 }
+
+class UsernameDanErrorTest {
+    @Test
+    fun normalisasiUsername() {
+        assertEquals("ceeeece_nb", TikTokUsername.normalize("ceeeece_nb"))
+        assertEquals("ceeeece_nb", TikTokUsername.normalize(" @ceeeece_nb "))
+        assertEquals(
+            "ceeeece_nb",
+            TikTokUsername.normalize("https://www.tiktok.com/@ceeeece_nb/live?x=1"),
+        )
+        assertEquals(
+            "ceeeece_nb",
+            TikTokUsername.normalize("https://www.tiktok.com/@ceeeece_nb"),
+        )
+    }
+
+    @Test
+    fun offlineTidakDiRetryDanBukanTidakDitemukan() {
+        val failure = ConnectErrorMapper.map(
+            listOf(
+                "io.github.jwdeveloper.tiktok.api.exceptions.TikTokLiveOfflineHostException",
+            ),
+            listOf("User is offline: ceeeece_nb"),
+            "ceeeece_nb",
+        )
+        assertEquals(ConnectFailureKind.TIDAK_LIVE, failure.kind)
+        assertFalse(failure.retryable)
+        assertTrue(failure.message.contains("tidak live"))
+    }
+
+    @Test
+    fun timeoutJaringanBukanUsernameSalah() {
+        // Bukti log HP 2026-12-26: RequestException disebabkan
+        // httpcompat HttpConnectTimeoutException.
+        val failure = ConnectErrorMapper.map(
+            listOf(
+                "io.github.jwdeveloper.tiktok.api.exceptions.TikTokLiveRequestException",
+                "id.sentika.httpcompat.HttpConnectTimeoutException",
+            ),
+            listOf("Unable to get information's about user", "timeout: timeout"),
+            "ceeeece_nb",
+        )
+        assertEquals(ConnectFailureKind.JARINGAN, failure.kind)
+        assertTrue(failure.retryable)
+        assertTrue(failure.message.contains("timeout"))
+    }
+
+    @Test
+    fun dnsBukanUsernameTidakDitemukan() {
+        val failure = ConnectErrorMapper.map(
+            listOf("java.net.UnknownHostException"),
+            listOf("Unable to resolve host www.tiktok.com"),
+            "ceeeece_nb",
+        )
+        assertEquals(ConnectFailureKind.JARINGAN, failure.kind)
+    }
+
+    @Test
+    fun unknownHostLibraryTidakKlaimPasti() {
+        val failure = ConnectErrorMapper.map(
+            listOf(
+                "io.github.jwdeveloper.tiktok.api.exceptions.TikTokLiveUnknownHostException",
+            ),
+            listOf("User not found: ceeeece_nb"),
+            "ceeeece_nb",
+        )
+        assertEquals(ConnectFailureKind.TIDAK_DITEMUKAN, failure.kind)
+        assertFalse(failure.retryable)
+        assertTrue(failure.message.contains("Detail:"))
+    }
+
+    @Test
+    fun probeFalseOfflineTetapConnect() {
+        // user.status=4 tapi room/info bilang live: jangan ditolak.
+        assertEquals(
+            LiveProbeDecision.CONNECT,
+            LiveProbeLogic.decide(LiveProbe(4, 2, null, "123", "")),
+        )
+        assertEquals(
+            LiveProbeDecision.CONNECT,
+            LiveProbeLogic.decide(LiveProbe(4, 4, true, "123", "")),
+        )
+        assertEquals(
+            LiveProbeDecision.OFFLINE,
+            LiveProbeLogic.decide(LiveProbe(4, 4, false, "123", "")),
+        )
+        assertEquals(
+            LiveProbeDecision.NOT_FOUND,
+            LiveProbeLogic.decide(LiveProbe(null, null, null, null, "user_not_found")),
+        )
+        assertEquals(
+            LiveProbeDecision.PARAMS_ERROR,
+            LiveProbeLogic.decide(LiveProbe(null, null, null, null, "params_error")),
+        )
+    }
+
+    @Test
+    fun suaraDefaultPilihanD() {
+        assertEquals(VoiceChoice.TUTUR_PEREMPUAN_3, VoiceChoice.DEFAULT)
+        assertEquals(2, VoiceChoice.DEFAULT.sid)
+        assertEquals(
+            VoiceChoice.SUPERTONIC_LAKI_LAKI,
+            VoiceChoice.fromId("supertonic-m1"),
+        )
+        assertEquals(VoiceChoice.DEFAULT, VoiceChoice.fromId("tidak-ada"))
+    }
+}

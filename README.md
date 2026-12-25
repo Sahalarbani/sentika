@@ -46,8 +46,10 @@ Tab **Baca Komentar**: masukkan username host TikTok yang sedang live
 username pilihanmu sendiri supaya field terisi otomatis tiap aplikasi
 dibuka, dan mengganti username untuk sesi lain tidak menghapus default),
 tekan **Hubungkan**, dan komentar yang masuk dibacakan dengan suara
-offline bawaan Sentika (sherpa-onnx + model Piper Indonesia di dalam
-APK, tanpa TTS HP dan tanpa login TikTok). Jalan di background dengan
+offline bawaan Sentika (sherpa-onnx + model Tutur Indonesia di dalam
+APK, tanpa TTS HP dan tanpa login TikTok). Empat suara Tutur bisa
+dipilih; suara laki-laki Supertonic tersedia sebagai unduhan opsional
+sekitar 145 MB dari dalam aplikasi dan bisa dihapus lagi. Jalan di background dengan
 notifikasi dan tombol Berhenti; musik latar mengecil saat komentar
 dibacakan. Komentar emoji saja, tautan, dan spam berulang disaring.
 Tombol **Tes Suara** membacakan kalimat contoh dan bekerja offline
@@ -62,8 +64,10 @@ sehingga koneksi bisa berhenti bekerja.
 
 - sherpa-onnx: Apache-2.0 (github.com/k2-fsa/sherpa-onnx)
 - TikTokLiveJava: MIT (github.com/jwdeveloper/TikTokLiveJava)
-- Suara Piper id_ID-news_tts-medium: mengikuti lisensi dataset/model
-  card di dalam paket model; espeak-ng-data: GPL-3.0
+- Suara Tutur (faisalburhanudin/tutur): CC BY 4.0, atribusi untuk
+  Faisal Burhanudin; espeak-ng-data: GPL-3.0
+- Suara Supertonic 3 (unduhan opsional): OpenRAIL-M, pembatasan
+  penggunaannya berlaku untuk pemakai (LICENSE ikut diunduh)
 
 ## Update
 

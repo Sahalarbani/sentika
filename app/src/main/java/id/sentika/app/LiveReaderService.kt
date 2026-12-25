@@ -25,6 +25,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.time.Duration
 
 private const val TAG = "SentikaReader"
@@ -98,8 +102,9 @@ class LiveReaderService : Service() {
                 return START_STICKY
             }
             else -> {
-                val username = intent?.getStringExtra(EXTRA_USERNAME)
-                    ?.trim()?.removePrefix("@").orEmpty()
+                val username = TikTokUsername.normalize(
+                    intent?.getStringExtra(EXTRA_USERNAME).orEmpty()
+                )
                 if (username.isEmpty()) {
                     ReaderState.setStatus(ReaderStatus.ERROR, "Username TikTok kosong")
                     stopSelf()
@@ -156,7 +161,7 @@ class LiveReaderService : Service() {
         startSpeechWorker()
         connectJob = scope.launch(Dispatchers.IO) {
             // Muat model suara dulu supaya komentar pertama tidak menunggu.
-            runCatching { ttsEngine().ensureLoaded() }
+            runCatching { ttsEngine().ensureLoaded(SettingsStore.load(this@LiveReaderService).voice) }
                 .onSuccess { ReaderState.setTtsReady(true) }
                 .onFailure {
                     Log.e(TAG, "model suara gagal dimuat", it)
@@ -169,11 +174,64 @@ class LiveReaderService : Service() {
             while (isActive && !stopping) {
                 attempt++
                 try {
-                    val settings = SettingsStore.load(this@LiveReaderService)
+                    // Probe ala tiktok-live-connector (Node, jalur yang
+                    // terbukti di web lama user): jangan percaya
+                    // user.status=4 sendirian. False offline terbukti
+                    // 2026-12-26: host ceeeece_nb sedang live, library
+                    // melempar OfflineHostException. Gerbang offline
+                    // internal library dinonaktifkan saat patch jar;
+                    // keputusan di sini dari room/info + check_alive.
+                    val probe = probeLive(username)
+                    Log.i(TAG, "probe @$username ${LiveProbeLogic.detail(probe)}")
+                    when (LiveProbeLogic.decide(probe)) {
+                        LiveProbeDecision.OFFLINE -> {
+                            ReaderState.setStatus(
+                                ReaderStatus.TIDAK_LIVE,
+                                "@$username terdeteksi tidak live oleh TikTok. " +
+                                    "Bila di aplikasi TikTok host sedang live, " +
+                                    "kirim screenshot status ini.
+" +
+                                    "Detail: ${LiveProbeLogic.detail(probe)}",
+                            )
+                            break
+                        }
+                        LiveProbeDecision.NOT_FOUND -> {
+                            ReaderState.setStatus(
+                                ReaderStatus.ERROR,
+                                "Username @$username tidak ditemukan di TikTok. " +
+                                    "Periksa ejaannya.
+" +
+                                    "Detail: ${LiveProbeLogic.detail(probe)}",
+                            )
+                            break
+                        }
+                        LiveProbeDecision.PARAMS_ERROR -> {
+                            ReaderState.setStatus(
+                                ReaderStatus.ERROR,
+                                "TikTok menolak parameter permintaan data live " +
+                                    "(params_error). Ini bukan username salah.
+" +
+                                    "Detail: ${LiveProbeLogic.detail(probe)}",
+                            )
+                            break
+                        }
+                        LiveProbeDecision.CONNECT -> {
+                            if (probe.userStatus == 4) {
+                                Log.w(
+                                    TAG,
+                                    "false-offline dilewati: user.status=4 tapi " +
+                                        LiveProbeLogic.detail(probe),
+                                )
+                            }
+                        }
+                    }
                     val liveClient = TikTokLive.newClient(username)
                         .configure { cfg ->
                             cfg.setRetryOnConnectionFailure(false)
                             cfg.setPrintToConsole(false)
+                            // Gift list kosong di sebagian region membuat
+                            // library gagal sebelum connect (issue upstream).
+                            cfg.setFetchGifts(false)
                             cfg.httpSettings.timeout = Duration.ofSeconds(15)
                         }
                         .onConnected { _, _ -> guardCallback("onConnected") {
@@ -260,19 +318,28 @@ class LiveReaderService : Service() {
                     // library harus jadi status error, tidak pernah crash.
                     if (stopping) break
                     Log.e(TAG, "koneksi gagal percobaan $attempt", e)
-                    val message = humanError(e, username)
-                    if (message.second) {
-                        // Tidak live / tidak ditemukan: jangan retry membabi buta.
-                        ReaderState.setStatus(ReaderStatus.TIDAK_LIVE, message.first)
+                    val failure = ConnectErrorMapper.map(e, username)
+                    Log.e(TAG, "pemetaan error ${failure.kind}: ${failure.detail}")
+                    if (!failure.retryable) {
+                        // Offline/tidak ditemukan/params_error: jangan
+                        // retry membabi buta (log HP 2026-12-26 berulang).
+                        ReaderState.setStatus(
+                            if (failure.kind == ConnectFailureKind.TIDAK_LIVE) {
+                                ReaderStatus.TIDAK_LIVE
+                            } else {
+                                ReaderStatus.ERROR
+                            },
+                            failure.message,
+                        )
                         break
                     }
                     if (attempt >= MAX_ATTEMPTS) {
-                        ReaderState.setStatus(ReaderStatus.ERROR, message.first)
+                        ReaderState.setStatus(ReaderStatus.ERROR, failure.message)
                         break
                     }
                     ReaderState.setStatus(
                         ReaderStatus.MENGHUBUNGKAN,
-                        "${message.first} Mencoba lagi (${attempt + 1}/$MAX_ATTEMPTS)",
+                        "${failure.message} Mencoba lagi (${attempt + 1}/$MAX_ATTEMPTS)",
                     )
                     delay(RETRY_DELAY_MS)
                 }
@@ -285,21 +352,81 @@ class LiveReaderService : Service() {
         }
     }
 
-    /** Pesan manusiawi + true bila host tidak live/tidak ditemukan. */
-    private fun humanError(e: Throwable, username: String): Pair<String, Boolean> {
-        val name = e.javaClass.simpleName
-        val msg = e.message.orEmpty()
-        return when {
-            name.contains("Offline") ->
-                "@$username sedang tidak live" to true
-            name.contains("UnknownHost") || msg.contains("not found", ignoreCase = true) ->
-                "Username @$username tidak ditemukan atau tidak sedang live" to true
-            msg.contains("rate limit", ignoreCase = true) || msg.contains("429") ->
-                "Server penanda tangan TikTok membatasi permintaan, tunggu sebentar" to false
-            msg.contains("Cloudflare", ignoreCase = true) || msg.contains("420") ->
-                "Koneksi diblokir TikTok (Cloudflare), coba lagi nanti" to false
-            else ->
-                "Gagal terhubung: ${msg.ifBlank { name }}" to false
+    /**
+     * Probe HTTP biasa (tanpa library): api-live/user/room untuk
+     * room_id + user.status; bila status 4, silang-cek webcast
+     * room/info dan room/check_alive. Kegagalan jaringan di probe
+     * pertama dilempar apa adanya supaya dipetakan jadi timeout/
+     * jaringan, bukan offline. Kegagalan silang-cek dicatat dan
+     * diperlakukan tidak diketahui.
+     */
+    private fun probeLive(username: String): LiveProbe {
+        val userJson = httpGetJson(
+            "https://www.tiktok.com/api-live/user/room" +
+                "?aid=1988&app_language=en-US&app_name=tiktok_web" +
+                "&device_platform=web&from_page=user&live_id=12" +
+                "&sourceType=54&uniqueId=" + URLEncoder.encode(username, "UTF-8")
+        )
+        val message = userJson.optString("message").ifBlank { null }
+        val data = userJson.optJSONObject("data")
+        val user = data?.optJSONObject("user")
+        val userStatus = user?.takeIf { it.has("status") }?.optInt("status")
+        val roomId = user?.optString("roomId")?.ifBlank { null }
+        Log.i(
+            TAG,
+            "api-live/user/room @$username message=$message " +
+                "user.status=$userStatus roomId=$roomId " +
+                "liveRoom.status=${data?.optJSONObject("liveRoom")?.optInt("status")}",
+        )
+        if (userStatus != 4 || roomId.isNullOrBlank()) {
+            return LiveProbe(userStatus, null, null, roomId, message)
+        }
+        var roomStatus: Int? = null
+        var alive: Boolean? = null
+        runCatching {
+            val info = httpGetJson(
+                "https://webcast.tiktok.com/webcast/room/info/" +
+                    "?aid=1988&room_id=" + URLEncoder.encode(roomId, "UTF-8")
+            )
+            roomStatus = info.optJSONObject("data")
+                ?.takeIf { it.has("status") }?.optInt("status")
+            Log.i(TAG, "room/info roomId=$roomId status=$roomStatus")
+        }.onFailure { Log.w(TAG, "room/info gagal dicek", it) }
+        runCatching {
+            val check = httpGetJson(
+                "https://webcast.tiktok.com/webcast/room/check_alive/" +
+                    "?aid=1988&room_ids=" + URLEncoder.encode(roomId, "UTF-8")
+            )
+            alive = check.optJSONArray("data")?.optJSONObject(0)
+                ?.takeIf { it.has("alive") }?.optBoolean("alive")
+            Log.i(TAG, "check_alive roomId=$roomId alive=$alive")
+        }.onFailure { Log.w(TAG, "check_alive gagal dicek", it) }
+        return LiveProbe(userStatus, roomStatus, alive, roomId, message)
+    }
+
+    private fun httpGetJson(url: String): JSONObject {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 15_000
+        connection.setRequestProperty(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/106.0.0.0 Safari/537.36",
+        )
+        connection.setRequestProperty("Referer", "https://www.tiktok.com/")
+        connection.setRequestProperty(
+            "Accept", "text/html,application/json,application/protobuf"
+        )
+        try {
+            val code = connection.responseCode
+            val body = (if (code in 200..299) connection.inputStream
+            else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            Log.i(TAG, "GET ${url.substringBefore('?')} HTTP $code ${body.length} byte")
+            check(code in 200..299) { "HTTP $code dari TikTok: ${body.take(200)}" }
+            return JSONObject(body)
+        } finally {
+            connection.disconnect()
         }
     }
 
@@ -326,7 +453,7 @@ class LiveReaderService : Service() {
                 try {
                     val settings = SettingsStore.load(this@LiveReaderService)
                     withContext(Dispatchers.IO) {
-                        ttsEngine().speak(next, settings.speechSpeed)
+                        ttsEngine().speak(next, settings.speechSpeed, settings.voice)
                     }
                     ReaderState.setTtsReady(true)
                 } catch (e: CancellationException) {
@@ -350,12 +477,13 @@ class LiveReaderService : Service() {
                     ReaderState.status.value,
                     "Menyiapkan suara, tunggu sebentar",
                 )
-                ttsEngine().ensureLoaded()
-                ReaderState.setTtsReady(true)
                 val settings = SettingsStore.load(this@LiveReaderService)
+                ttsEngine().ensureLoaded(settings.voice)
+                ReaderState.setTtsReady(true)
                 ttsEngine().speak(
                     "Halo, ini suara Sentika. Komentar live akan dibacakan seperti ini.",
                     settings.speechSpeed,
+                    settings.voice,
                 )
                 if (ReaderState.status.value != ReaderStatus.TERHUBUNG) {
                     ReaderState.setStatus(ReaderStatus.MATI, "Suara siap, belum terhubung")

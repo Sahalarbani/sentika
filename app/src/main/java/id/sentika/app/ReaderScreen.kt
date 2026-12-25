@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 private val ReaderBg = Color(0xFF121212)
 private val ReaderSurface = Color(0xFF1E1E1E)
@@ -109,13 +112,13 @@ fun ReaderScreen(
             OutlinedTextField(
                 value = username,
                 onValueChange = { username = it.trim() },
-                placeholder = { Text("misal: namaakunlive") },
+                placeholder = { Text("misal: namaakunlive atau tempel URL profil") },
                 singleLine = true,
                 enabled = !active,
                 modifier = Modifier.fillMaxWidth(),
             )
-            val cleanUsername = username.trim().removePrefix("@")
-            val defaultUsername = settings.tiktokUsername.trim().removePrefix("@")
+            val cleanUsername = TikTokUsername.normalize(username)
+            val defaultUsername = TikTokUsername.normalize(settings.tiktokUsername)
             Text(
                 when {
                     defaultUsername.isEmpty() ->
@@ -171,13 +174,13 @@ fun ReaderScreen(
                         LiveReaderService.disconnect(context)
                     } else {
                         ensureNotificationPermission()
-                        val clean = username.trim().removePrefix("@")
+                        val clean = TikTokUsername.normalize(username)
                         // Sengaja tidak menyimpan ke default: mengganti
                         // username untuk sesi ini tidak menghapus default.
                         LiveReaderService.connect(context, clean)
                     }
                 },
-                enabled = active || username.trim().removePrefix("@").isNotEmpty(),
+                enabled = active || TikTokUsername.normalize(username).isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = ReaderAccent),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -200,6 +203,47 @@ fun ReaderScreen(
                 "Suara bekerja offline, modelnya sudah di dalam aplikasi. " +
                     "Tes pertama bisa agak lama karena model dimuat dan diekstrak sekali.",
                 color = ReaderMuted, fontSize = 12.sp,
+            )
+        }
+
+        ReaderCard {
+            Text("Suara pembaca", fontWeight = FontWeight.SemiBold, color = ReaderText)
+            Text(
+                "Suara bawaan Tutur Indonesia (CC BY 4.0). Pilihanmu D " +
+                    "jadi default. Supertonic laki-laki adalah unduhan " +
+                    "opsional sekitar 145 MB, tidak ikut di APK.",
+                color = ReaderMuted, fontSize = 12.sp,
+            )
+            VoiceChoice.entries.forEach { voice ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        voice.label,
+                        color = if (settings.voice == voice) ReaderAccent else ReaderText,
+                        fontSize = 14.sp,
+                        fontWeight = if (settings.voice == voice) {
+                            FontWeight.Bold
+                        } else {
+                            FontWeight.Normal
+                        },
+                    )
+                    OutlinedButton(
+                        onClick = { onSettingsChange(settings.copy(voice = voice)) },
+                        enabled = settings.voice != voice,
+                    ) {
+                        Text(if (settings.voice == voice) "Dipakai" else "Pakai")
+                    }
+                }
+            }
+            SupertonicDownloadRow(
+                onUseSupertonic = {
+                    onSettingsChange(
+                        settings.copy(voice = VoiceChoice.SUPERTONIC_LAKI_LAKI)
+                    )
+                },
             )
         }
 
@@ -305,5 +349,68 @@ private fun ReaderToggle(title: String, checked: Boolean, onChange: (Boolean) ->
             onCheckedChange = onChange,
             colors = SwitchDefaults.colors(checkedTrackColor = ReaderAccent),
         )
+    }
+}
+
+@Composable
+private fun SupertonicDownloadRow(onUseSupertonic: () -> Unit) {
+    val context = LocalContext.current
+    val state by SupertonicModel.state.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        SupertonicModel.refreshState(context)
+    }
+    val totalMb = SupertonicModel.TOTAL_BYTES / (1024 * 1024)
+    when (val current = state) {
+        is SupertonicModel.State.BelumUnduh -> {
+            OutlinedButton(
+                onClick = {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        runCatching { SupertonicModel.download(context) }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Unduh suara Supertonic ($totalMb MB)")
+            }
+        }
+        is SupertonicModel.State.Mengunduh -> {
+            val doneMb = current.doneBytes / (1024 * 1024)
+            Text(
+                "Mengunduh Supertonic ${current.percent}% ($doneMb dari $totalMb MB)",
+                color = ReaderMuted, fontSize = 13.sp,
+            )
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { current.percent / 100f },
+                color = ReaderAccent,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        is SupertonicModel.State.Siap -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Supertonic siap dipakai", color = ReaderMuted, fontSize = 13.sp)
+                OutlinedButton(onClick = {
+                    SupertonicModel.delete(context)
+                }) {
+                    Text("Hapus unduhan")
+                }
+            }
+        }
+        is SupertonicModel.State.Gagal -> {
+            Text(current.message, color = ReaderAccent, fontSize = 13.sp)
+            OutlinedButton(
+                onClick = {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        runCatching { SupertonicModel.download(context) }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Coba unduh lagi")
+            }
+        }
     }
 }

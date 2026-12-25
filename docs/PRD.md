@@ -253,3 +253,21 @@ Belum terbukti v1.1.0 (tes HP pending): koneksi TikTok asli (live dan
 tidak live), kualitas/kecepatan suara model di HP user, ducking musik
 latar, ketahanan background, penerusan komentar saat aplikasi live
 dibuka, dan in-app update dari v1.0.1 ke v1.1.0 yang jauh lebih besar.
+
+## Perubahan v1.2.0: suara pilihan user + false-offline
+
+- User memilih contoh suara D (Tutur perempuan 3) dan G (Supertonic
+  laki-laki) dari 7 contoh; suara lama dinilai terlalu cepat dan
+  nadanya seperti Malaysia. Model bundel: Tutur int8 20 MB
+  (CC BY 4.0), 4 suara, default D, kecepatan default 0,85x.
+  Supertonic unduhan opsional 145 MB di aplikasi (progres,
+  SHA-256, bisa dihapus, OpenRAIL-M), tidak dibundel.
+- False-offline (host sedang live tapi library bilang offline,
+  bukti log HP 2026-12-26 username ceeeece_nb): probe ala
+  tiktok-live-connector sebelum connect dan gerbang offline
+  internal library dinonaktifkan; offline hanya dinyatakan bila
+  api-live, room/info, dan check_alive sepakat. Error dibedakan
+  (tidak live/tidak ditemukan/timeout/DNS/signing/params_error)
+  dengan detail teknis untuk screenshot; offline tidak di-retry.
+- Belum terbukti di HP: koneksi host live asli, suara D/G, unduhan
+  Supertonic, ducking, background.

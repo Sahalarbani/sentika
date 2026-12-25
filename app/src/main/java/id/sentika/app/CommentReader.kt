@@ -123,3 +123,242 @@ class SpeechQueue(private val maxSize: Int = 8) {
         lastEnqueued = null
     }
 }
+
+/** Pilihan suara Baca Komentar. Default D pilihan user: Tutur perempuan 3. */
+enum class VoiceChoice(
+    val id: String,
+    val label: String,
+    /** Speaker id di model masing-masing. */
+    val sid: Int,
+    val isSupertonic: Boolean,
+) {
+    TUTUR_PEREMPUAN_1("tutur-0", "Perempuan 1", 0, false),
+    TUTUR_PEREMPUAN_2("tutur-1", "Perempuan 2", 1, false),
+    TUTUR_PEREMPUAN_3("tutur-2", "Perempuan 3 (pilihanmu)", 2, false),
+    TUTUR_LAKI_LAKI("tutur-3", "Laki-laki", 3, false),
+    SUPERTONIC_LAKI_LAKI("supertonic-m1", "Laki-laki Supertonic (unduhan)", 5, true);
+
+    companion object {
+        val DEFAULT = TUTUR_PEREMPUAN_3
+        fun fromId(id: String?): VoiceChoice =
+            entries.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+/**
+ * Normalisasi username TikTok dari isian/tempelan user: buang spasi,
+ * @ di depan, dan ambil username dari URL profil
+ * (https://www.tiktok.com/@nama/live?x=1 -> nama).
+ */
+object TikTokUsername {
+    private val PROFILE_URL = Regex(
+        """(?i)tiktok\.com/@([A-Za-z0-9._]+)""",
+    )
+
+    fun normalize(raw: String): String {
+        val trimmed = raw.trim()
+        PROFILE_URL.find(trimmed)?.let { return it.groupValues[1].trimEnd('.') }
+        return trimmed
+            .removePrefix("@")
+            .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
+            .replace(" ", "")
+            .trim()
+            .trimEnd('.')
+    }
+}
+
+enum class ConnectFailureKind {
+    TIDAK_LIVE, TIDAK_DITEMUKAN, JARINGAN, SIGNING, DIBLOKIR, LIBRARY, LAINNYA,
+}
+
+data class ConnectFailure(
+    val kind: ConnectFailureKind,
+    val message: String,
+    /** True bila layak dicoba lagi otomatis (jaringan/signing sesaat). */
+    val retryable: Boolean,
+    /** Ringkasan teknis untuk status UI + log, supaya sebab asli tidak tertelan. */
+    val detail: String,
+)
+
+/**
+ * Pemetaan error koneksi TikTokLiveJava ke pesan yang benar.
+ *
+ * Pelajaran v1.1.1 (user 2026-12-26): username nyata ceeeece_nb yang
+ * disalin langsung dari TikTok dilaporkan "tidak ditemukan". Bukti
+ * log HP segar (DevMCP, izin user, 2026-12-26 03:47 WIB): percobaan
+ * pertama TikTokLiveRequestException disebabkan
+ * httpcompat.HttpConnectTimeoutException "timeout: timeout" di
+ * getLiveUserData; percobaan berikutnya berulang
+ * TikTokLiveOfflineHostException "User is offline: ceeeece_nb".
+ * Jadi library berhasil menghubungi TikTok, username ditemukan,
+ * host sedang tidak live; UI lama memetakannya jadi pesan
+ * menyesatkan dan retry mengulang untuk offline. Reproduksi dari
+ * lingkungan build juga menunjukkan tanpa parameter aid=1988 TikTok
+ * membalas params_error, dengan aid data user kembali (liveRoom
+ * status 4 = tidak live), jadi aid ditambahkan di konfigurasi.
+ * Pemetaan lama juga menyamakan UnknownHostException (DNS) dan
+ * semua pesan mengandung "not found" menjadi "username tidak
+ * ditemukan". Di sini tiap sebab dibedakan dari nama kelas lengkap
+ * + pesan aslinya, offline tidak di-retry, dan detail teknis selalu
+ * ikut ditampilkan.
+ */
+object ConnectErrorMapper {
+    fun map(
+        classNames: List<String>,
+        messages: List<String>,
+        username: String,
+    ): ConnectFailure {
+        val classes = classNames.joinToString(" ")
+        val msg = messages.filter { it.isNotBlank() }.joinToString(" | ")
+        val detail = buildString {
+            append(classNames.firstOrNull()?.substringAfterLast('.') ?: "Error")
+            if (msg.isNotBlank()) append(": ").append(msg)
+        }.take(240)
+        fun failure(
+            kind: ConnectFailureKind,
+            message: String,
+            retryable: Boolean,
+        ) = ConnectFailure(kind, "$message\nDetail: $detail", retryable, detail)
+
+        return when {
+            classes.contains("TikTokLiveOfflineHostException") ||
+                msg.contains("User is offline", ignoreCase = true) ->
+                failure(
+                    ConnectFailureKind.TIDAK_LIVE,
+                    "@$username sedang tidak live. Hubungkan lagi saat live dimulai.",
+                    retryable = false,
+                )
+            classes.contains("TikTokLiveUnknownHostException") ->
+                // Library melempar ini untuk user_not_found, tapi juga
+                // bila respons TikTok bukan JSON yang diharapkan
+                // (captcha/blokir -> mapper mengembalikan NotFound).
+                failure(
+                    ConnectFailureKind.TIDAK_DITEMUKAN,
+                    "TikTok tidak mengembalikan data live @$username. " +
+                        "Bisa jadi username salah ketik, atau TikTok sedang " +
+                        "memblokir/meminta captcha. Bila username sudah benar, " +
+                        "coba lagi nanti.",
+                    retryable = false,
+                )
+            msg.contains("params_error", ignoreCase = true) ||
+                msg.contains("Unable to fetch roomID", ignoreCase = true) ->
+                failure(
+                    ConnectFailureKind.LIBRARY,
+                    "TikTok menolak parameter permintaan data live " +
+                        "(params_error). Ini bukan username salah; protokol " +
+                        "library mungkin berubah.",
+                    retryable = false,
+                )
+            classes.contains("TikTokSignServerException") ->
+                when {
+                    msg.contains("rate limit", ignoreCase = true) ||
+                        msg.contains("429") -> failure(
+                        ConnectFailureKind.SIGNING,
+                        "Server penanda tangan TikTok membatasi permintaan, tunggu sebentar.",
+                        retryable = true,
+                    )
+                    msg.contains("Cloudflare", ignoreCase = true) ||
+                        msg.contains("420") -> failure(
+                        ConnectFailureKind.DIBLOKIR,
+                        "Koneksi diblokir TikTok (Cloudflare), coba lagi nanti.",
+                        retryable = true,
+                    )
+                    else -> failure(
+                        ConnectFailureKind.SIGNING,
+                        "Server penanda tangan TikTok gagal, coba lagi.",
+                        retryable = true,
+                    )
+                }
+            classes.contains("HttpConnectTimeoutException") ||
+                classes.contains("HttpTimeoutException") ||
+                msg.contains("timeout", ignoreCase = true) ->
+                failure(
+                    ConnectFailureKind.JARINGAN,
+                    "Koneksi ke TikTok timeout, coba lagi.",
+                    retryable = true,
+                )
+            // DNS/jaringan: java.net.UnknownHostException BUKAN username
+            // tidak ditemukan. Nama kelas lengkap membedakannya dari
+            // TikTokLiveUnknownHostException di atas.
+            classes.contains("java.net.UnknownHostException") ||
+                classes.contains("SocketTimeoutException") ||
+                classes.contains("ConnectException") ||
+                classes.contains("SocketException") ||
+                classes.contains("SSLException") ||
+                classes.contains("java.io.IOException") ->
+                failure(
+                    ConnectFailureKind.JARINGAN,
+                    "Jaringan gagal menjangkau TikTok. Periksa koneksi internet lalu coba lagi.",
+                    retryable = true,
+                )
+            classes.contains("TikTokLiveRequestException") ->
+                failure(
+                    ConnectFailureKind.LIBRARY,
+                    "Permintaan ke TikTok gagal. Ini bukan username salah; " +
+                        "TikTok mungkin mengubah protokolnya.",
+                    retryable = true,
+                )
+            msg.contains("user_not_found", ignoreCase = true) ->
+                failure(
+                    ConnectFailureKind.TIDAK_DITEMUKAN,
+                    "Username @$username tidak ditemukan di TikTok. Periksa ejaannya.",
+                    retryable = false,
+                )
+            else -> failure(
+                ConnectFailureKind.LAINNYA,
+                "Gagal terhubung ke live @$username.",
+                retryable = true,
+            )
+        }
+    }
+
+    /** Dari Throwable + rantai cause-nya. */
+    fun map(error: Throwable, username: String): ConnectFailure {
+        val chain = generateSequence(error) { it.cause }.take(6).toList()
+        return map(
+            classNames = chain.map { it.javaClass.name },
+            messages = chain.map { it.message.orEmpty() },
+            username = username,
+        )
+    }
+}
+
+/** Hasil probe HTTP sebelum connect (ala tiktok-live-connector). */
+data class LiveProbe(
+    /** user.status dari api-live/user/room: 2 live, 3 jeda, 4 offline. */
+    val userStatus: Int?,
+    /** data.status dari webcast room/info, null bila tidak dicek/gagal. */
+    val roomStatus: Int?,
+    /** alive dari webcast room/check_alive, null bila tidak dicek/gagal. */
+    val alive: Boolean?,
+    val roomId: String?,
+    /** message mentah TikTok, mis. user_not_found / params_error. */
+    val message: String?,
+)
+
+enum class LiveProbeDecision { CONNECT, OFFLINE, NOT_FOUND, PARAMS_ERROR }
+
+/**
+ * Keputusan probe: JANGAN percaya user.status=4 sendirian (false
+ * offline terbukti 2026-12-26, host sedang live). Bila room/info atau
+ * check_alive bilang hidup, tetap connect. Offline hanya bila semua
+ * sumber yang berhasil dicek sepakat offline.
+ */
+object LiveProbeLogic {
+    fun decide(probe: LiveProbe): LiveProbeDecision = when {
+        probe.message == "user_not_found" -> LiveProbeDecision.NOT_FOUND
+        probe.message == "params_error" -> LiveProbeDecision.PARAMS_ERROR
+        probe.userStatus == 2 || probe.userStatus == 3 -> LiveProbeDecision.CONNECT
+        probe.roomStatus == 2 || probe.roomStatus == 3 -> LiveProbeDecision.CONNECT
+        probe.alive == true -> LiveProbeDecision.CONNECT
+        probe.roomId.isNullOrBlank() && probe.userStatus == null ->
+            LiveProbeDecision.NOT_FOUND
+        else -> LiveProbeDecision.OFFLINE
+    }
+
+    fun detail(probe: LiveProbe): String =
+        "user.status=${probe.userStatus} room.status=${probe.roomStatus} " +
+            "alive=${probe.alive} roomId=${probe.roomId} message=${probe.message}"
+}

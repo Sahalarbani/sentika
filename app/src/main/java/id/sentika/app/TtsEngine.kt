@@ -10,47 +10,85 @@ import android.util.Log
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.GenerationConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
 
 private const val TAG = "SentikaTts"
 
 /**
- * TTS offline build-in: sherpa-onnx + model Piper Indonesia
- * (id_ID-news_tts-medium) yang dibundel di assets APK. TIDAK memakai
- * TextToSpeech bawaan HP sama sekali (keputusan user: TTS HP kadang
- * tidak support). Model diekstrak sekali dari assets ke filesDir
- * dengan penanda versi, lalu dimuat dari file nyata.
+ * TTS offline build-in: sherpa-onnx + model Tutur Indonesia (4 suara,
+ * CC BY 4.0, atribusi di README/aplikasi) yang dibundel di assets APK.
+ * TIDAK memakai TextToSpeech bawaan HP sama sekali (keputusan user:
+ * TTS HP kadang tidak support). Model diekstrak sekali dari assets ke
+ * filesDir dengan penanda versi, lalu dimuat dari file nyata.
+ * Suara Supertonic laki-laki (pilihan G user) adalah unduhan opsional
+ * 145 MB di filesDir (lihat SupertonicModel), tidak dibundel.
  */
 class TtsEngine(private val context: Context) {
     @Volatile
     private var tts: OfflineTts? = null
 
+    @Volatile
+    private var loadedSupertonic: Boolean? = null
+
     val isReady: Boolean get() = tts != null
 
-    /** Muat model; panggil dari thread latar. Lempar bila gagal. */
+    /** Muat model untuk suara terpilih; panggil dari thread latar. */
     @Synchronized
-    fun ensureLoaded() {
-        if (tts != null) return
-        val dir = extractModelIfNeeded()
-        val onnx = dir.listFiles { f -> f.extension == "onnx" }?.firstOrNull()
-            ?: throw IllegalStateException("File model suara tidak ditemukan di ${dir.absolutePath}")
-        val config = OfflineTtsConfig(
-            model = OfflineTtsModelConfig(
-                vits = OfflineTtsVitsModelConfig(
-                    model = onnx.absolutePath,
-                    tokens = File(dir, "tokens.txt").absolutePath,
-                    dataDir = File(dir, "espeak-ng-data").absolutePath,
+    fun ensureLoaded(voice: VoiceChoice = VoiceChoice.DEFAULT) {
+        if (tts != null && loadedSupertonic == voice.isSupertonic) return
+        // Ganti keluarga model: bebaskan yang lama supaya RAM tidak dobel.
+        runCatching { tts?.release() }
+        tts = null
+        loadedSupertonic = null
+        val config = if (voice.isSupertonic) {
+            check(SupertonicModel.isInstalled(context)) {
+                "Suara Supertonic belum diunduh. Unduh dulu di pengaturan suara."
+            }
+            val dir = SupertonicModel.dir(context)
+            OfflineTtsConfig(
+                model = OfflineTtsModelConfig(
+                    supertonic = OfflineTtsSupertonicModelConfig(
+                        durationPredictor = File(dir, "duration_predictor.int8.onnx").absolutePath,
+                        textEncoder = File(dir, "text_encoder.int8.onnx").absolutePath,
+                        vectorEstimator = File(dir, "vector_estimator.int8.onnx").absolutePath,
+                        vocoder = File(dir, "vocoder.int8.onnx").absolutePath,
+                        ttsJson = File(dir, "tts.json").absolutePath,
+                        unicodeIndexer = File(dir, "unicode_indexer.bin").absolutePath,
+                        voiceStyle = File(dir, "voice.bin").absolutePath,
+                    ),
+                    numThreads = 2,
+                    debug = false,
+                    provider = "cpu",
                 ),
-                numThreads = 2,
-                debug = false,
-                provider = "cpu",
-            ),
-            maxNumSentences = 1,
-        )
+                maxNumSentences = 1,
+            )
+        } else {
+            val dir = extractModelIfNeeded()
+            OfflineTtsConfig(
+                model = OfflineTtsModelConfig(
+                    vits = OfflineTtsVitsModelConfig(
+                        model = File(dir, "tutur.onnx").absolutePath,
+                        tokens = File(dir, "tokens.txt").absolutePath,
+                        dataDir = File(dir, "espeak-ng-data").absolutePath,
+                    ),
+                    numThreads = 2,
+                    debug = false,
+                    provider = "cpu",
+                ),
+                maxNumSentences = 1,
+            )
+        }
         val loaded = OfflineTts(assetManager = null, config = config)
-        Log.i(TAG, "model suara dimuat, sampleRate=${loaded.sampleRate()}")
+        Log.i(
+            TAG,
+            "model suara dimuat supertonic=${voice.isSupertonic} " +
+                "sampleRate=${loaded.sampleRate()} speakers=${loaded.numSpeakers()}",
+        )
         tts = loaded
+        loadedSupertonic = voice.isSupertonic
     }
 
     private fun extractModelIfNeeded(): File {
@@ -88,10 +126,26 @@ class TtsEngine(private val context: Context) {
      * dengan ducking supaya musik latar mengecil, bukan berhenti total.
      * Panggil dari thread latar.
      */
-    fun speak(text: String, speed: Float) {
-        ensureLoaded()
+    fun speak(
+        text: String,
+        speed: Float,
+        voice: VoiceChoice = VoiceChoice.DEFAULT,
+    ) {
+        ensureLoaded(voice)
         val engine = tts ?: throw IllegalStateException("Mesin suara belum siap")
-        val audio = engine.generate(text, 0, speed.coerceIn(0.7f, 1.5f))
+        val audio = if (voice.isSupertonic) {
+            engine.generateWithConfig(
+                text,
+                GenerationConfig(
+                    speed = speed.coerceIn(0.7f, 1.5f),
+                    sid = voice.sid,
+                    numSteps = 8,
+                    extra = mapOf("lang" to "id"),
+                ),
+            )
+        } else {
+            engine.generate(text, voice.sid, speed.coerceIn(0.7f, 1.5f))
+        }
         val samples = audio.samples
         if (samples.isEmpty()) {
             Log.w(TAG, "sintesis kosong untuk teks: $text")
@@ -144,7 +198,9 @@ class TtsEngine(private val context: Context) {
     }
 
     companion object {
-        const val MODEL_DIR = "vits-piper-id_ID-news_tts-medium"
-        const val MODEL_VERSION = "piper-id_ID-news_tts-medium-1"
+        const val MODEL_DIR = "tutur"
+        // Naik dari piper-id_ID-news_tts-medium-1: extractModelIfNeeded
+        // menghapus root lama (model Piper di filesDir ikut bersih).
+        const val MODEL_VERSION = "tutur-v1-int8-1"
     }
 }

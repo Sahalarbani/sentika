@@ -20,7 +20,10 @@ data class SentikaSettings(
     val readSenderName: Boolean = true,
     val announceGift: Boolean = true,
     val announceFollow: Boolean = false,
-    val speechSpeed: Float = 1f,
+    /** Default 0,85x: user menilai 1,0x terlalu cepat (2026-12-25). */
+    val speechSpeed: Float = 0.85f,
+    /** Suara Baca Komentar; default D pilihan user (Tutur perempuan 3). */
+    val voice: VoiceChoice = VoiceChoice.DEFAULT,
 )
 
 object SettingsStore {
@@ -44,7 +47,14 @@ object SettingsStore {
             readSenderName = p.getBoolean("readSenderName", true),
             announceGift = p.getBoolean("announceGift", true),
             announceFollow = p.getBoolean("announceFollow", false),
-            speechSpeed = p.getFloat("speechSpeed", 1f).coerceIn(0.7f, 1.5f),
+            // Migrasi sekali v1.2.0: kecepatan lama 1,0x dinilai user
+            // terlalu cepat, jadi tanpa penanda baru pakai 0,85x.
+            speechSpeed = if (p.contains("voiceModelV2")) {
+                p.getFloat("speechSpeed", 0.85f).coerceIn(0.7f, 1.5f)
+            } else {
+                0.85f
+            },
+            voice = VoiceChoice.fromId(p.getString("voice", VoiceChoice.DEFAULT.id)),
         )
     }
 
@@ -63,6 +73,8 @@ object SettingsStore {
             .putBoolean("announceGift", s.announceGift)
             .putBoolean("announceFollow", s.announceFollow)
             .putFloat("speechSpeed", s.speechSpeed)
+            .putString("voice", s.voice.id)
+            .putBoolean("voiceModelV2", true)
             .apply()
     }
 

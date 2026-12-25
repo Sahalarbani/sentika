@@ -2,6 +2,60 @@
 
 ## Status
 
+- v1.2.0: suara pilihan user + perbaikan false-offline.
+  Suara: user memilih contoh D (Tutur perempuan 3, speaker 2) dan G
+  (Supertonic laki-laki M1) dari 7 contoh; keluhan suara lama
+  "terlalu cepat nadanya kek malaisia". Model bundel diganti Piper
+  news_tts 63 MB -> Tutur int8 20 MB (CC BY 4.0, atribusi di
+  README/aplikasi), 4 suara bisa dipilih, default D, kecepatan
+  default 0,85x (migrasi sekali dari 1,0x). Penyesuaian build di
+  tools/prepare_tutur.py: metadata ONNX + tokens tanpa 5 diftong,
+  terbukti tokens identik contoh; espeak-ng-data dari paket Piper
+  resmi. Supertonic G TIDAK dibundel: unduhan opsional per berkas
+  dari Hugging Face csukuangfj2 (commit dipin), progres persen/MB,
+  verifikasi ukuran+SHA-256 tiap berkas, bisa dihapus; lisensi
+  OpenRAIL-M. Penanda model naik tutur-v1-int8-1, model Piper lama
+  di filesDir terhapus saat ekstrak ulang.
+  False-offline: KOREKSI kesimpulan sebelumnya SALAH. Bukti log HP
+  segar (DevMCP izin user 2026-12-26 03:47 WIB, v1.1.1, username
+  ceeeece_nb disalin dari TikTok dan host SEDANG LIVE): percobaan
+  pertama TikTokLiveRequestException disebabkan
+  httpcompat.HttpConnectTimeoutException "timeout: timeout" di
+  getLiveUserData; berikutnya berulang
+  TikTokLiveOfflineHostException "User is offline: ceeeece_nb".
+  Jadi username ditemukan, library yang false-offline, UI lama
+  memetakannya menyesatkan, dan retry mengulang untuk offline.
+  Investigasi: TikTokLiveJava 1.13.1 adalah rilis terbaru; mapper
+  membaca user.status (2 live, 3 jeda, 4 offline) dari
+  api-live/user/room dan tryConnect menolak di status 4 sebelum
+  room/info. Pembanding tiktok-live-connector Node
+  (zerodytrash, AGPL-3.0, referensi perilaku saja, tidak ada code
+  disalin; repo web lama user hilang): TIDAK menggerbang
+  user.status; room_id diambil dari HTML halaman /@user/live
+  (fallback api-live/user/room), gerbangnya hanya room/info
+  status 4, lalu im/fetch ditandatangani EulerStream sign_url.
+  Reproduksi lingkungan build 2026-12-26: api-live/user/room
+  ceeeece_nb mengembalikan user.status=4, liveRoom.status=4,
+  room/info status=4, check_alive alive=false (host mungkin sudah
+  selesai saat reproduksi atau live tidak terlihat dari jaringan
+  ini; signing EulerStream anonim dari jaringan ini 401). Tanpa
+  aid=1988 endpoint membalas params_error, dengan aid data user
+  kembali; library sebenarnya sudah mengirim aid sebagai default.
+  Perbaikan: probe Kotlin ala Node sebelum connect
+  (api-live/user/room, silang-cek room/info + check_alive bila
+  status 4; connect bila sumber mana pun bilang hidup), gerbang
+  offline internal library dinonaktifkan di patch jar
+  (Offline->NotFound, HostOffline->HostNotFound khusus
+  TikTokLiveClient, CI gagal keras bila pola hilang), fetchGifts
+  dimatikan (gift list kosong di sebagian region), normalisasi
+  username (URL profil/@/spasi), pemetaan error membedakan
+  offline/tidak ditemukan/timeout/DNS/signing/params_error dengan
+  detail teknis di status UI + log tag SentikaReader, offline
+  tidak di-retry. Belum terbukti di HP: host live benar-benar
+  terhubung dan komentar terbaca, suara D, unduh+suara G,
+  ducking/background.
+  versionCode 10200.
+
 - v1.1.1: perbaikan crash Hubungkan (bukti logcat HP user 2026-12-25
   22:03 dan 22:04 WIB, dua kali sama persis):
   `IncompatibleClassChangeError: Found class

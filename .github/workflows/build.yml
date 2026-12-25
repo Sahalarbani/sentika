@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "1.1.1"
+  APP_VERSION: "1.2.0"
 
 jobs:
   build:
@@ -42,11 +42,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p app/libs app/src/main/assets/tts
-          # Model Piper Indonesia, dibundel di APK (offline, tanpa TTS HP).
+          # Model Tutur Indonesia (CC BY 4.0, 4 suara, default pilihan
+          # user D=speaker 2), dibundel di APK. espeak-ng-data diambil
+          # dari paket Piper resmi sherpa-onnx seperti sebelumnya.
+          curl -fsSL -o /tmp/tutur.onnx https://github.com/faisalburhanudin/tutur/releases/download/v1/tutur.onnx
+          echo "fb7223071cfc80fbda6a793c8e0d8a033bbe99dbca12f38ef310a1567c9a20df  /tmp/tutur.onnx" | sha256sum -c -
+          curl -fsSL -o /tmp/tutur.onnx.json https://github.com/faisalburhanudin/tutur/releases/download/v1/tutur.onnx.json
+          echo "227c375bf5f4b2ee6c7463b857b00c59400695824766933baaac55c64c7d7a54  /tmp/tutur.onnx.json" | sha256sum -c -
+          pip install --quiet onnx
+          python3 tools/prepare_tutur.py /tmp/tutur.onnx /tmp/tutur.onnx.json app/src/main/assets/tts/tutur
           curl -fsSL -o /tmp/model.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-id_ID-news_tts-medium.tar.bz2
           echo "634b0169fe41c368e9fafe128f30647f9e0301e852ce503cd78146db524f1f12  /tmp/model.tar.bz2" | sha256sum -c -
-          tar -xjf /tmp/model.tar.bz2 -C app/src/main/assets/tts
-          ls app/src/main/assets/tts/vits-piper-id_ID-news_tts-medium/
+          tar -xjf /tmp/model.tar.bz2 -C /tmp vits-piper-id_ID-news_tts-medium/espeak-ng-data
+          cp -r /tmp/vits-piper-id_ID-news_tts-medium/espeak-ng-data app/src/main/assets/tts/tutur/
+          ls app/src/main/assets/tts/tutur/
           # Runtime sherpa-onnx Android AAR.
           curl -fsSL -o app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-static-link-onnxruntime-1.13.4.aar
           echo "dc5ac19a28dee3bffc5e5a5d50cb6afa977703fc4a7ee535a308506990fdd295  app/libs/sherpa-onnx.aar" | sha256sum -c -
@@ -110,5 +119,5 @@ jobs:
           else
             gh release create "v$APP_VERSION" "$APK" \
               --title "Sentika v$APP_VERSION" \
-              --notes "Sentika v$APP_VERSION. Perbaikan crash saat menekan Hubungkan di Baca Komentar Live (v1.1.0 crash karena shim HttpRequest.Builder/HttpClient.Builder dibuat sebagai class padahal di JDK interface). Sekarang kedua Builder interface seperti JDK, ada verifikasi otomatis di CI untuk semua referensi shim, dan kegagalan library menjadi status error di aplikasi, bukan crash. Fitur Baca Komentar Live, suara offline bawaan, dan perbaikan overlay tetap termasuk."
+              --notes "Sentika v$APP_VERSION. Suara Baca Komentar diganti model Tutur Indonesia (4 suara, default Perempuan 3 pilihanmu, kecepatan default 0,85x) dan APK jauh lebih kecil; suara laki-laki Supertonic tersedia sebagai unduhan opsional di aplikasi. Perbaikan false-offline: host yang sedang live tidak lagi ditolak hanya karena status awal TikTok, status dicek silang ke room/info dan check_alive, dan pesan error sekarang membedakan tidak live, username tidak ditemukan, timeout jaringan, dan kegagalan signing/library lengkap dengan detail teknisnya."
           fi
