@@ -15,7 +15,7 @@ data class SentikaSettings(
     /** Putar rekaman gerakan user (jalur utama bila rekaman ada). */
     val useRecording: Boolean = true,
     val playbackSpeed: Float = 1f,
-    /** Baca Komentar Live: username TikTok host (tanpa @). */
+    /** Baca Komentar Live: username default pilihan user sendiri (tanpa @), kosong bila belum diatur. Tidak pernah diisi dari aplikasi. */
     val tiktokUsername: String = "",
     val readSenderName: Boolean = true,
     val announceGift: Boolean = true,

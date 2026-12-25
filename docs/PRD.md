@@ -207,8 +207,12 @@ Sentika, TTS offline build-in, model suara langsung di APK. Alasan TTS
 build-in: TTS bawaan HP kadang tidak support. Sentika TIDAK memakai
 TextToSpeech bawaan HP sama sekali.
 
-- Tab Baca Komentar: input username host (tersimpan), Hubungkan/
-  Putuskan, status jelas (menghubungkan/terhubung/tidak live/error
+- Tab Baca Komentar: input username host, Hubungkan/
+  Putuskan, username default diatur sendiri oleh user lewat tombol
+  Jadikan default (tidak ada username yang ditanam aplikasi; field
+  terisi default tersimpan tiap aplikasi dibuka, mengganti username
+  untuk sesi lain tidak menghapus default, tombol Pakai default untuk
+  kembali), status jelas (menghubungkan/terhubung/tidak live/error
   dengan sebab manusiawi), daftar komentar terakhir, antrean baca,
   tombol Tes Suara. Tidak butuh login TikTok.
 - Konektor TikTokLiveJava 1.13.1-Release dari JitPack. Library TIDAK

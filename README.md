@@ -41,7 +41,10 @@ Kecepatan, geser posisi acak, dan timer berhenti otomatis. Semua tersimpan di pe
 
 ## Baca Komentar Live
 
-Tab **Baca Komentar**: masukkan username host TikTok yang sedang live,
+Tab **Baca Komentar**: masukkan username host TikTok yang sedang live
+(tidak ada username bawaan; tekan **Jadikan default** untuk menyimpan
+username pilihanmu sendiri supaya field terisi otomatis tiap aplikasi
+dibuka, dan mengganti username untuk sesi lain tidak menghapus default),
 tekan **Hubungkan**, dan komentar yang masuk dibacakan dengan suara
 offline bawaan Sentika (sherpa-onnx + model Piper Indonesia di dalam
 APK, tanpa TTS HP dan tanpa login TikTok). Jalan di background dengan

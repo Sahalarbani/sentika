@@ -114,6 +114,44 @@ fun ReaderScreen(
                 enabled = !active,
                 modifier = Modifier.fillMaxWidth(),
             )
+            val cleanUsername = username.trim().removePrefix("@")
+            val defaultUsername = settings.tiktokUsername.trim().removePrefix("@")
+            Text(
+                when {
+                    defaultUsername.isEmpty() ->
+                        "Belum ada username default. Isi username lalu tekan Jadikan default; " +
+                            "setiap aplikasi dibuka field ini terisi default itu."
+                    cleanUsername == defaultUsername ->
+                        "Username default kamu: @$defaultUsername"
+                    else ->
+                        "Username default kamu: @$defaultUsername. " +
+                            "Username di atas hanya untuk sesi ini dan tidak mengganti default."
+                },
+                color = ReaderMuted, fontSize = 12.sp,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        onSettingsChange(settings.copy(tiktokUsername = cleanUsername))
+                    },
+                    enabled = !active && cleanUsername.isNotEmpty() &&
+                        cleanUsername != defaultUsername,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Jadikan default")
+                }
+                OutlinedButton(
+                    onClick = { username = defaultUsername },
+                    enabled = !active && defaultUsername.isNotEmpty() &&
+                        cleanUsername != defaultUsername,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Pakai default")
+                }
+            }
             Text(
                 "Status: $statusText",
                 color = if (status == ReaderStatus.TERHUBUNG) ReaderAccent else ReaderMuted,
@@ -134,7 +172,8 @@ fun ReaderScreen(
                     } else {
                         ensureNotificationPermission()
                         val clean = username.trim().removePrefix("@")
-                        onSettingsChange(settings.copy(tiktokUsername = clean))
+                        // Sengaja tidak menyimpan ke default: mengganti
+                        // username untuk sesi ini tidak menghapus default.
                         LiveReaderService.connect(context, clean)
                     }
                 },
