@@ -158,8 +158,8 @@ class LiveReaderService : Service() {
                     val settings = SettingsStore.load(this@LiveReaderService)
                     val liveClient = TikTokLive.newClient(username)
                         .configure { cfg ->
-                            cfg.retryOnConnectionFailure = false
-                            cfg.printToConsole = false
+                            cfg.setRetryOnConnectionFailure(false)
+                            cfg.setPrintToConsole(false)
                             cfg.httpSettings.timeout = Duration.ofSeconds(15)
                         }
                         .onConnected { _, _ ->

@@ -49,7 +49,7 @@ class TtsEngine(private val context: Context) {
             maxNumSentences = 1,
         )
         val loaded = OfflineTts(assetManager = null, config = config)
-        Log.i(TAG, "model suara dimuat, sampleRate=${loaded.sampleRate}")
+        Log.i(TAG, "model suara dimuat, sampleRate=${loaded.sampleRate()}")
         tts = loaded
     }
 
