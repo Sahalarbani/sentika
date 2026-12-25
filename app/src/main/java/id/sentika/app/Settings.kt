@@ -24,6 +24,8 @@ data class SentikaSettings(
     val speechSpeed: Float = 0.85f,
     /** Suara Baca Komentar; default D pilihan user (Tutur perempuan 3). */
     val voice: VoiceChoice = VoiceChoice.DEFAULT,
+    /** API key EulerStream opsional milik user; kosong = akses anonim. */
+    val eulerApiKey: String = "",
 )
 
 object SettingsStore {
@@ -55,6 +57,7 @@ object SettingsStore {
                 0.85f
             },
             voice = VoiceChoice.fromId(p.getString("voice", VoiceChoice.DEFAULT.id)),
+            eulerApiKey = p.getString("eulerApiKey", "") ?: "",
         )
     }
 
@@ -74,6 +77,7 @@ object SettingsStore {
             .putBoolean("announceFollow", s.announceFollow)
             .putFloat("speechSpeed", s.speechSpeed)
             .putString("voice", s.voice.id)
+            .putString("eulerApiKey", s.eulerApiKey.trim())
             .putBoolean("voiceModelV2", true)
             .apply()
     }

@@ -248,6 +248,24 @@ fun ReaderScreen(
         }
 
         ReaderCard {
+            Text("API key EulerStream (opsional)", fontWeight = FontWeight.SemiBold, color = ReaderText)
+            Text(
+                "Koneksi live ditandatangani server EulerStream. Bila status " +
+                    "menyebut akses anonim ditolak, daftar gratis di " +
+                    "eulerstream.com lalu tempel API key kamu di sini. " +
+                    "Key hanya disimpan di HP ini.",
+                color = ReaderMuted, fontSize = 12.sp,
+            )
+            OutlinedTextField(
+                value = settings.eulerApiKey,
+                onValueChange = { onSettingsChange(settings.copy(eulerApiKey = it.trim())) },
+                placeholder = { Text("Kosongkan bila tidak punya") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        ReaderCard {
             Text("Pengaturan baca", fontWeight = FontWeight.SemiBold, color = ReaderText)
             ReaderToggle(
                 title = "Baca nama pengirim",

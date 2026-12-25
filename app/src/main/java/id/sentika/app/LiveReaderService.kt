@@ -230,6 +230,17 @@ class LiveReaderService : Service() {
                             // library gagal sebelum connect (issue upstream).
                             cfg.setFetchGifts(false)
                             cfg.httpSettings.timeout = Duration.ofSeconds(15)
+                            // Terbukti uji 2026-12-26: version_code=180800
+                            // bawaan library membuat webcast/room/info
+                            // membalas HTTP 200 badan kosong ->
+                            // "JsonObject not found in LiveData.Response".
+                            @Suppress("UNCHECKED_CAST")
+                            TikTokHttpParams.fix(
+                                cfg.httpSettings.params as MutableMap<String, Any>
+                            )
+                            val apiKey = SettingsStore.load(this@LiveReaderService)
+                                .eulerApiKey.trim()
+                            if (apiKey.isNotEmpty()) cfg.setApiKey(apiKey)
                         }
                         .onConnected { _, _ -> guardCallback("onConnected") {
                             Log.i(TAG, "terhubung ke @$username")

@@ -169,6 +169,23 @@ object TikTokUsername {
     }
 }
 
+/**
+ * Perbaikan parameter HTTP bawaan TikTokLiveJava, terbukti dari uji
+ * reproduksi 2026-12-26 (host asyaasyaa845 sedang live, user.status=2):
+ * GET webcast/room/info dengan parameter lengkap library membalas
+ * HTTP 200 badan KOSONG, sehingga LiveDataMapper melempar
+ * "JsonObject not found in LiveData.Response". Biseksi parameter:
+ * hanya version_code=180800 penyebabnya (200 0 byte); tanpa
+ * version_code respons JSON 51 KB; version_code>=300000 juga JSON.
+ * tiktok-live-connector Node hanya memakai version_code di URL
+ * websocket, bukan parameter HTTP. Jadi buang dari parameter HTTP.
+ */
+object TikTokHttpParams {
+    fun fix(params: MutableMap<String, Any>) {
+        params.remove("version_code")
+    }
+}
+
 enum class ConnectFailureKind {
     TIDAK_LIVE, TIDAK_DITEMUKAN, JARINGAN, SIGNING, DIBLOKIR, LIBRARY, LAINNYA,
 }
@@ -249,6 +266,14 @@ object ConnectErrorMapper {
                     "TikTok menolak parameter permintaan data live " +
                         "(params_error). Ini bukan username salah; protokol " +
                         "library mungkin berubah.",
+                    retryable = false,
+                )
+            msg.contains("Anonymous access is not available", ignoreCase = true) ->
+                failure(
+                    ConnectFailureKind.SIGNING,
+                    "Server penanda tangan TikTok menolak akses anonim dari " +
+                        "jaringan ini. Isi API key EulerStream gratis di " +
+                        "pengaturan Baca Komentar, lalu hubungkan lagi.",
                     retryable = false,
                 )
             classes.contains("TikTokSignServerException") ->

@@ -119,6 +119,8 @@ private fun SentikaScreen() {
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var updateProgress by remember { mutableStateOf<Int?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var recording by remember { mutableStateOf(RecordingStore.load(context)) }
     var showRecordScreen by remember { mutableStateOf(false) }
@@ -588,13 +590,52 @@ private fun SentikaScreen() {
                     "Tombol \u00D7 di ujungnya menyembunyikan overlay.",
                 color = TextMuted, fontSize = 13.sp,
             )
-            updateError?.let {
-                Text(it, color = TextMuted, fontSize = 12.sp)
+            SettingCard {
+                Text(
+                    "Pembaruan aplikasi",
+                    fontWeight = FontWeight.SemiBold, color = TextMain,
+                )
+                Text(
+                    "Versi terpasang: v${BuildConfig.VERSION_NAME}",
+                    color = TextMuted, fontSize = 13.sp,
+                )
+                updateStatus?.let {
+                    Text(it, color = TextMuted, fontSize = 13.sp)
+                }
+                updateError?.let {
+                    Text(it, color = TextMuted, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        checkingUpdate = true
+                        updateError = null
+                        updateStatus = "Memeriksa pembaruan..."
+                        scope.launch {
+                            try {
+                                val info = withContext(Dispatchers.IO) {
+                                    Updater.checkLatest(BuildConfig.VERSION_NAME)
+                                }
+                                updateInfo = info
+                                updateStatus = if (info == null) {
+                                    "Sudah versi terbaru."
+                                } else {
+                                    "Versi baru ${info.version} tersedia di kartu atas."
+                                }
+                            } catch (e: Exception) {
+                                Log.e("Sentika", "cek update manual gagal", e)
+                                updateStatus = null
+                                updateError = "Cek update gagal: ${e.message}"
+                            } finally {
+                                checkingUpdate = false
+                            }
+                        }
+                    },
+                    enabled = !checkingUpdate,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (checkingUpdate) "Memeriksa..." else "Cek update")
+                }
             }
-            Text(
-                "Sentika v${BuildConfig.VERSION_NAME}",
-                color = TextMuted, fontSize = 12.sp,
-            )
         }
     }
 }

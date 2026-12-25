@@ -2,6 +2,39 @@
 
 ## Status
 
+- v1.2.1: penyebab "JsonObject not found in LiveData.Response"
+  DIBUKTIKAN dengan uji reproduksi sebelum rilis (teguran user
+  2026-12-26 "lu gak uji coba dulu kek untuk cari penyebabnya").
+  Bukti HP v1.2.0 (screenshot + log DevMCP 04:16-04:17 WIB,
+  asyaasyaa845): probe api-live/user/room HTTP 200 user.status=2
+  LIVE roomId=7723338606578060053, lalu library gagal di
+  LiveDataMapper <- getLiveData. Source library: getLiveData =
+  GET webcast.tiktok.com/webcast/room/info dengan SEMUA parameter
+  default, mapper mengharapkan root JsonObject. Reproduksi dari
+  lingkungan build untuk host yang sama sedang live: parameter
+  lengkap library -> HTTP 200 badan 0 byte (JsonParser -> JsonNull
+  -> error persis itu); aid+room_id saja -> JSON 51 KB. Biseksi:
+  HANYA version_code=180800 penyebab kosong; tanpa version_code
+  JSON, version_code>=300000 JSON, 190000-250000 kosong.
+  tiktok-live-connector Node hanya memakai version_code di URL
+  websocket, bukan parameter HTTP. Perbaikan: TikTokHttpParams.fix
+  membuang version_code dari parameter HTTP library (unit test).
+  Tahap berikutnya signing EulerStream: uji dari jaringan build
+  membalas 401 "Anonymous access is not available from your
+  network. Create a free API key at eulerstream.com" untuk semua
+  varian parameter; dari jaringan HP user belum terbukti. Karena
+  itu ditambah field API key EulerStream opsional di Baca Komentar
+  (tersimpan lokal saja, cfg.setApiKey) dan pemetaan error signing
+  anonim tidak di-retry. Permintaan user "tambah in app update":
+  updater sudah ada sejak v1.0.0 tapi panelnya hanya muncul bila
+  ada versi baru sehingga tidak terlihat; sekarang ada kartu
+  Pembaruan aplikasi + tombol Cek update selalu terlihat di layar
+  utama dengan status hasil. Logika updater diverifikasi terhadap
+  GitHub Releases latest (v1.2.0, aset Sentika-v1.2.0.apk 69523563
+  byte + digest sha256 cocok). versionCode 10201. Belum terbukti
+  di HP: connect sampai komentar terbaca (signing dari jaringan
+  HP), tombol Cek update menemukan v1.2.1 dari v1.2.0.
+
 - v1.2.0: suara pilihan user + perbaikan false-offline.
   Suara: user memilih contoh D (Tutur perempuan 3, speaker 2) dan G
   (Supertonic laki-laki M1) dari 7 contoh; keluhan suara lama

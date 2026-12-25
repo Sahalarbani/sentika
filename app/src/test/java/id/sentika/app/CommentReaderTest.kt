@@ -182,4 +182,34 @@ class UsernameDanErrorTest {
         )
         assertEquals(VoiceChoice.DEFAULT, VoiceChoice.fromId("tidak-ada"))
     }
+
+    @Test
+    fun versionCodeLamaDibuangDariParameterHttp() {
+        // Bukti uji 2026-12-26: version_code=180800 membuat
+        // webcast/room/info membalas HTTP 200 badan kosong.
+        val params = mutableMapOf<String, Any>(
+            "aid" to 1988, "version_code" to 180800, "room_id" to "123",
+        )
+        TikTokHttpParams.fix(params)
+        assertFalse(params.containsKey("version_code"))
+        assertEquals(1988, params["aid"])
+        assertEquals("123", params["room_id"])
+    }
+
+    @Test
+    fun signingAnonimDitolakTidakDiRetry() {
+        val failure = ConnectErrorMapper.map(
+            listOf(
+                "io.github.jwdeveloper.tiktok.api.exceptions.TikTokSignServerException",
+            ),
+            listOf(
+                "Anonymous access is not available from your network. " +
+                    "Create a free API key at https://www.eulerstream.com",
+            ),
+            "asyaasyaa845",
+        )
+        assertEquals(ConnectFailureKind.SIGNING, failure.kind)
+        assertFalse(failure.retryable)
+        assertTrue(failure.message.contains("API key EulerStream"))
+    }
 }

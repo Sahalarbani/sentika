@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "1.2.0"
+  APP_VERSION: "1.2.1"
 
 jobs:
   build:
@@ -119,5 +119,5 @@ jobs:
           else
             gh release create "v$APP_VERSION" "$APK" \
               --title "Sentika v$APP_VERSION" \
-              --notes "Sentika v$APP_VERSION. Suara Baca Komentar diganti model Tutur Indonesia (4 suara, default Perempuan 3 pilihanmu, kecepatan default 0,85x) dan APK jauh lebih kecil; suara laki-laki Supertonic tersedia sebagai unduhan opsional di aplikasi. Perbaikan false-offline: host yang sedang live tidak lagi ditolak hanya karena status awal TikTok, status dicek silang ke room/info dan check_alive, dan pesan error sekarang membedakan tidak live, username tidak ditemukan, timeout jaringan, dan kegagalan signing/library lengkap dengan detail teknisnya."
+              --notes "Sentika v1.2.1. Perbaikan koneksi Baca Komentar dari bukti uji reproduksi: parameter version_code lama bawaan library membuat TikTok membalas kosong sehingga muncul JsonObject not found in LiveData.Response; parameter itu sekarang dibuang dari permintaan HTTP. Ditambah tombol Cek update yang terlihat di layar utama dan field API key EulerStream opsional bila server penanda tangan menolak akses anonim."
           fi
